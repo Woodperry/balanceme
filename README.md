@@ -4,7 +4,7 @@
 
 Built for **Zura Hack: Beta Edition**, Fintech & Payments track.
 
-**Live app:** https://woodperry.github.io/balanceme/
+**Live app:** https://getbalanceme.vercel.app
 
 ## The problem
 
@@ -67,7 +67,7 @@ Open `index.html` in a browser, or serve the folder with any static server.
 - **NUBAN algorithm:** Central Bank of Nigeria's Nigeria Uniform Bank Account Number standard
 - **Browser APIs:** Web Crypto API (PBKDF2, AES-GCM), Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
 - **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
-- **Hosting:** GitHub Pages
+- **Hosting:** Vercel
 
 No other libraries or frameworks are used.
 

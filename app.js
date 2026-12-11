@@ -1,6 +1,6 @@
 /* BalanceMe — seller app. Everything is stored in this browser (localStorage). */
 (() => {
-  const { esc, money, total, today, addDays, fmtDate, daysBetween, isOverdue, waLink, payUrl, store, copy, toast, slipHTML, downloadSlip } = BM;
+  const { esc, money, total, paidSum, balance, isPart, today, addDays, fmtDate, daysBetween, isOverdue, waLink, payUrl, store, copy, toast, slipHTML, downloadSlip } = BM;
   const app = document.getElementById('app');
   const nav = document.getElementById('nav');
 
@@ -10,22 +10,24 @@
   let profile = locked ? null : store.get('profile', null);
   let invoices = locked ? [] : store.get('invoices', []);
   let counter = locked ? 0 : (store.get('counter', 0) || 0);
+  let products = locked ? [] : store.get('products', []);
   let filter = 'all';
 
   const cur = () => profile?.currency || 'NGN';
   const naira = (n, inv) => money(n, (inv?.biz?.currency) || cur());
   async function persist() {
     if (key) {
-      store.set('vault', await BM.seal(key, salt, { profile, invoices, counter }));
-      ['profile', 'invoices', 'counter'].forEach(store.del);
+      store.set('vault', await BM.seal(key, salt, { profile, invoices, counter, products }));
+      ['profile', 'invoices', 'counter', 'products'].forEach(store.del);
+      store.set('lockname', profile?.name || ''); store.set('lockpic', profile?.logo || '');
     } else {
-      store.set('profile', profile); store.set('invoices', invoices); store.set('counter', counter);
+      store.set('profile', profile); store.set('invoices', invoices); store.set('counter', counter); store.set('products', products);
     }
   }
   const save = () => { persist(); };
   function wipeAll() {
-    ['profile', 'invoices', 'counter', 'vault', 'lockname', 'lockuntil'].forEach(store.del);
-    key = null; salt = null; locked = false; profile = null; invoices = []; counter = 0;
+    ['profile', 'invoices', 'counter', 'products', 'vault', 'lockname', 'lockpic', 'lockuntil', 'pinfails'].forEach(store.del);
+    key = null; salt = null; locked = false; profile = null; invoices = []; counter = 0; products = [];
   }
   const find = (id) => invoices.find((i) => i.id === id);
   const go = (h) => { location.hash = h; };
@@ -39,23 +41,48 @@
     return `${prefix()}-${String(n).padStart(4, '0')}`;
   }
 
+  let currentView = 'invoices';
   // ---------- Router ----------
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
     const [view, id] = h.split('/');
-    document.body.classList.remove('dark', 'locking');
+    document.body.classList.remove('dark', 'locking', 'has-tabs');
     if (locked) return renderLock();
     if (!profile && view !== 'setup') return renderWelcome();
+    currentView = view || 'invoices';
     if (view === 'setup') return renderSetup();
-    if (view === 'new') return renderNew();
+    if (view === 'new') return renderNew(id);
+    if (view === 'customers') return renderCustomers();
+    if (view === 'customer') return renderCustomer(decodeURIComponent(id || ''));
+    if (view === 'products') return renderProducts();
+    if (view === 'insights') return renderInsights();
     if (view === 'inv' && find(id)) return renderDetail(id);
     return renderDashboard();
   }
   window.addEventListener('hashchange', () => { route(); app.focus({ preventScroll: true }); window.scrollTo(0, 0); });
 
   function setNav(html) { nav.innerHTML = html; }
+  const ICONS = {
+    invoices: '<path d="M7 3h10a1 1 0 0 1 1 1v17l-3-2-3 2-3-2-3 2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6"/>',
+    customers: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M15.5 5.2a3 3 0 0 1 0 5.6M17.5 14.6c1.6.6 2.6 2 3 4.4"/>',
+    products: '<path d="M4 8l8-4 8 4-8 4-8-4z"/><path d="M4 8v8l8 4 8-4V8"/><path d="M12 12v8"/>',
+    insights: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  };
+  const TABS = [['invoices', 'Invoices', '#/'], ['customers', 'Customers', '#/customers'], ['products', 'Products', '#/products'], ['insights', 'Insights', '#/insights']];
+  function avatarHTML(cls = 'avatar') {
+    const ini = (profile?.name || 'BM').replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    return profile?.logo ? `<img class="${cls}" src="${esc(profile.logo)}" alt="">` : `<span class="${cls} avatar-ini" aria-hidden="true">${esc(ini)}</span>`;
+  }
   function shopNav() {
-    setNav(profile ? `<span class="shopname">${esc(profile.name)}</span><a class="btn btn-ghost btn-sm" href="#/setup">Shop details</a>${key ? '<button class="btn btn-ghost btn-sm" id="lockBtn">Lock</button>' : ''}` : '');
+    if (!profile) { setNav(''); queueMicrotask(bandify); return; }
+    const active = (k) => (k === 'invoices' ? ['invoices', 'inv', 'new', ''].includes(currentView) : currentView === k || (k === 'customers' && currentView === 'customer'));
+    const tabs = TABS.map(([k, label, href]) => `<a class="tab${active(k) ? ' on' : ''}" href="${href}" ${active(k) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${label}</span></a>`).join('');
+    setNav(`<div class="tabs" role="navigation" aria-label="Sections">${tabs}</div>
+      <a class="me" href="#/setup" title="Shop details">${avatarHTML()}<span class="shopname">${esc(profile.name)}</span></a>
+      ${key ? '<button class="btn btn-ghost btn-sm" id="lockBtn">Lock</button>' : ''}`);
+    let bottom = document.getElementById('bottomnav');
+    if (!bottom) { bottom = document.createElement('nav'); bottom.id = 'bottomnav'; bottom.setAttribute('aria-label', 'Sections'); document.body.appendChild(bottom); }
+    bottom.innerHTML = tabs; document.body.classList.add('has-tabs');
     queueMicrotask(bandify);
   }
   nav.addEventListener('click', (e) => { if (e.target.id === 'lockBtn') lockNow(); });
@@ -70,13 +97,13 @@
     band.appendChild(head);
     app.prepend(band);
     const next = band.nextElementSibling;
-    if (next && next.matches('.ledger, .builder, #setupForm, .list')) next.classList.add('lift');
+    if (next && next.matches('.ledger, .builder, #setupForm, .list, .lift-me')) next.classList.add('lift');
   }
 
   // ---------- PIN lock ----------
   function lockNow() {
     if (!key) return;
-    key = null; salt = null; profile = null; invoices = []; counter = 0; locked = true;
+    key = null; salt = null; profile = null; invoices = []; counter = 0; products = []; locked = true;
     renderLock();
   }
   let hiddenAt = 0;
@@ -88,6 +115,7 @@
   let pinEntry = '';
   function renderLock() {
     document.body.classList.add('dark', 'locking');
+    document.body.classList.remove('has-tabs');
     setNav('');
     pinEntry = '';
     const name = store.get('lockname', '');
@@ -100,7 +128,7 @@
     app.innerHTML = `
       <section class="lock">
         <div class="lock-card">
-          <div class="lock-avatar" aria-hidden="true">${esc(initials)}</div>
+          <div class="lock-avatar" aria-hidden="true">${store.get('lockpic', '') ? `<img src="${esc(store.get('lockpic', ''))}" alt="">` : esc(initials)}</div>
           <h1>${greet}${name ? `, ${esc(name)}` : ''}.</h1>
           <p class="lock-sub">Enter your PIN to open your invoices.</p>
           <div class="pin-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
@@ -143,7 +171,7 @@
     try {
       const k = await BM.deriveKey(pinEntry, vault.salt);
       const data = await BM.unseal(k, vault);
-      key = k; salt = vault.salt; profile = data.profile; invoices = data.invoices || []; counter = data.counter || 0;
+      key = k; salt = vault.salt; profile = data.profile; invoices = data.invoices || []; counter = data.counter || 0; products = data.products || [];
       locked = false; store.set('pinfails', 0);
       document.body.classList.remove('dark', 'locking');
       route();
@@ -193,26 +221,47 @@
   }
 
   function loadDemo() {
-    profile = { name: "Tola's Bedding", country: 'NG', currency: 'NGN', ig: 'tolasbedding', wa: '08034567812', waCountry: 'NG', waDial: '234', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures', payLink: '' };
+    profile = { name: "Tola's Bedding", country: 'NG', currency: 'NGN', ig: 'tolasbedding', wa: '08034567812', waCountry: 'NG', waDial: '234', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures', payLink: '', logo: '' };
     counter = 0;
+    const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+    products = [
+      ['Duvet set (king)', 38000], ['Duvet set (queen)', 32000], ['Bedsheet + 4 pillowcases', 15500], ['Pillowcases (pair)', 4500],
+      ['Throw pillow', 6000], ['Pillow insert', 2500], ['Mattress protector', 12000], ['Blackout curtains', 27000],
+    ].map(([name, price]) => ({ id: uid(), name, price }));
+    const P = Object.fromEntries(products.map((x) => [x.name, x.price]));
     const t = today();
-    const mk = (customer, phone, items, delivery, createdAgo, dueIn, paidAgo, reminders = 0) => {
-      const created = addDays(t, -createdAgo);
-      return {
-        id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2),
-        number: nextNumber(), customer, customerPhone: phone, customerCountry: 'NG', customerDial: '234', items, delivery, note: '',
-        created, due: addDays(created, dueIn), status: paidAgo === null ? 'pending' : 'paid',
-        paidOn: paidAgo === null ? '' : addDays(t, -paidAgo), reminders, lastReminder: reminders ? addDays(t, -1) : '',
-      };
+    const people = {
+      'Chiamaka O.': '08123456789', 'Ibrahim S.': '07031234567', 'Funke B.': '', 'Ada N.': '09012345678',
+      'Kunle A.': '08055556666', 'Zainab M.': '08167891234', 'Tobi E.': '07069998877',
     };
-    invoices = [
-      mk('Chiamaka O.', '08123456789', [{ desc: 'Duvet set (queen)', qty: 1, price: 32000 }], 3000, 9, 2, 8),
-      mk('Ibrahim S.', '07031234567', [{ desc: 'Bedsheet + 4 pillowcases', qty: 2, price: 15500 }], 2500, 7, 2, null, 2),
-      mk('Funke B.', '', [{ desc: 'Throw pillows', qty: 4, price: 6000 }, { desc: 'Pillow inserts', qty: 4, price: 2500 }], 0, 4, 3, 2),
-      mk('Ada N.', '09012345678', [{ desc: 'Duvet set (king)', qty: 1, price: 38000 }, { desc: 'Pillowcases', qty: 2, price: 4500 }], 3500, 1, 2, null),
-      mk('Kunle A.', '08055556666', [{ desc: 'Mattress protector', qty: 1, price: 12000 }], 2000, 0, 2, null),
-    ].reverse();
-    invoices.forEach((i) => { i.biz = { ...profile }; });
+    // [customer, [[product, qty]], delivery, created days ago, days to pay, payments [[amount or 'all', days ago]], reminders]
+    const rows = [
+      ['Zainab M.', [['Blackout curtains', 2]], 4000, 52, 3, [['all', 50]]],
+      ['Chiamaka O.', [['Duvet set (queen)', 1]], 3000, 46, 2, [['all', 45]]],
+      ['Tobi E.', [['Bedsheet + 4 pillowcases', 1], ['Pillowcases (pair)', 1]], 2500, 40, 2, [['all', 38]]],
+      ['Ada N.', [['Throw pillow', 4], ['Pillow insert', 4]], 0, 33, 3, [['all', 30]]],
+      ['Zainab M.', [['Duvet set (king)', 1]], 3500, 27, 2, [['all', 26]]],
+      ['Chiamaka O.', [['Mattress protector', 2]], 2000, 21, 2, [['all', 20]]],
+      ['Kunle A.', [['Bedsheet + 4 pillowcases', 2]], 2500, 16, 2, [['all', 13]]],
+      ['Funke B.', [['Throw pillow', 4], ['Pillow insert', 4]], 0, 11, 3, [['all', 9]]],
+      ['Chiamaka O.', [['Duvet set (queen)', 1]], 3000, 9, 2, [['all', 8]]],
+      ['Ibrahim S.', [['Bedsheet + 4 pillowcases', 2]], 2500, 7, 2, [], 2],
+      ['Zainab M.', [['Blackout curtains', 3], ['Duvet set (king)', 1]], 5000, 5, 7, [[50000, 4]]],
+      ['Ada N.', [['Duvet set (king)', 1], ['Pillowcases (pair)', 2]], 3500, 1, 2, []],
+      ['Kunle A.', [['Mattress protector', 1]], 2000, 0, 2, []],
+    ];
+    invoices = rows.map(([customer, items, delivery, ago, dueIn, pays, reminders = 0]) => {
+      const created = addDays(t, -ago);
+      const inv = {
+        id: uid(), number: nextNumber(), customer, customerPhone: people[customer], customerCountry: 'NG', customerDial: '234',
+        items: items.map(([desc, qty]) => ({ desc, qty, price: P[desc] })), delivery, note: '',
+        created, due: addDays(created, dueIn), status: 'pending', paidOn: '', payments: [],
+        reminders, lastReminder: reminders ? addDays(t, -1) : '', biz: { ...profile },
+      };
+      pays.forEach(([amt, d]) => inv.payments.push({ amount: amt === 'all' ? total(inv) - paidSum(inv) : amt, date: addDays(t, -d) }));
+      if (inv.payments.length && balance(inv) <= 0) { inv.status = 'paid'; inv.paidOn = inv.payments[inv.payments.length - 1].date; }
+      return inv;
+    }).reverse();
     persist();
     toast('Sample shop loaded');
     go('#/');
@@ -235,6 +284,18 @@
       <form class="panel" id="setupForm" novalidate style="max-width:640px">
         <p class="formerr" id="err" hidden></p>
         <fieldset><legend>Your shop</legend>
+          <div class="logo-field">
+            <div id="logoPrev">${p.logo ? `<img class="logo-big" src="${esc(p.logo)}" alt="Shop picture">` : '<span class="logo-big logo-empty" aria-hidden="true">+</span>'}</div>
+            <div>
+              <span class="label">Shop picture <span class="hint">(optional)</span></span>
+              <p class="hint" style="margin:2px 0 10px">Your logo or a photo. It shows on invoices, receipts and your lock screen.</p>
+              <div class="group" style="align-items:center">
+                <label class="btn btn-ghost btn-sm filebtn" for="logoFile">${p.logo ? 'Change picture' : 'Upload picture'}</label>
+                <input type="file" id="logoFile" accept="image/*" class="sr">
+                <button type="button" class="linkish danger" id="logoRm" ${p.logo ? '' : 'hidden'}>Remove</button>
+              </div>
+            </div>
+          </div>
           <div class="field"><label for="name">Shop name</label><input class="input" id="name" required value="${esc(p.name || '')}" placeholder="e.g. Tola's Bedding"></div>
           <div class="row2">
             <div class="field"><label for="country">Country</label><select class="input" id="country">${countryOptions(cIso)}</select></div>
@@ -303,6 +364,18 @@
       const c = BM.country($('country').value);
       $('currency').value = c[3]; $('waCountry').value = c[0]; applyCountry();
     };
+    let pendingLogo = p.logo || '';
+    const paintLogo = () => {
+      $('logoPrev').innerHTML = pendingLogo ? `<img class="logo-big" src="${esc(pendingLogo)}" alt="Shop picture">` : '<span class="logo-big logo-empty" aria-hidden="true">+</span>';
+      $('logoRm').hidden = !pendingLogo;
+      app.querySelector('.filebtn').textContent = pendingLogo ? 'Change picture' : 'Upload picture';
+    };
+    $('logoFile').onchange = async () => {
+      const file = $('logoFile').files[0]; if (!file) return;
+      try { pendingLogo = await BM.shrinkImage(file); paintLogo(); toast('Picture added. Save to keep it.'); } catch { toast('That file isn’t a picture we can use. Try a JPG or PNG.'); }
+      $('logoFile').value = '';
+    };
+    $('logoRm').onclick = () => { pendingLogo = ''; paintLogo(); };
     if ($('usePin')) $('usePin').onchange = () => { $('pinFields').hidden = !$('usePin').checked; if ($('usePin').checked) $('pin1').focus(); };
     if ($('chgPin')) $('chgPin').onclick = () => { $('pinFields').hidden = false; $('pin1').focus(); };
     if ($('offPin')) {
@@ -325,6 +398,7 @@
       const data = {
         name: v('name'), country: v('country'), currency: v('currency'), ig: v('ig').replace(/^@/, ''),
         wa: v('wa'), waCountry: v('waCountry'), waDial: dialOf(v('waCountry')),
+        logo: pendingLogo,
         bank: v('bank'), acct: isNG() ? v('acct').replace(/\D/g, '') : v('acct').replace(/\s+/g, ' '), acctName: v('acctName'), payLink: v('payLink'),
       };
       const errs = [];
@@ -365,8 +439,9 @@
     const pending = invoices.filter((i) => i.status !== 'paid');
     const overdue = pending.filter(isOverdue);
     const month = today().slice(0, 7);
-    const collected = invoices.filter((i) => i.status === 'paid' && (i.paidOn || '').startsWith(month));
-    const sum = (arr) => arr.reduce((s, i) => s + total(i), 0);
+    const monthPays = invoices.flatMap((i) => paymentsOf(i)).filter((p) => (p.date || '').startsWith(month));
+    const collectedSum = monthPays.reduce((s, p) => s + p.amount, 0);
+    const sum = (arr) => arr.reduce((s, i) => s + balance(i), 0);
     const shown = invoices.filter((i) => filter === 'all' || (filter === 'unpaid' && i.status !== 'paid') || (filter === 'overdue' && isOverdue(i)) || (filter === 'paid' && i.status === 'paid'));
 
     app.innerHTML = `
@@ -376,7 +451,7 @@
       </div>
       <section class="ledger" aria-label="Summary">
         <div class="owed"><p>Owed to you</p><strong>${naira(sum(pending))}</strong><p class="small">across ${pending.length} invoice${pending.length === 1 ? '' : 's'}</p></div>
-        <div><p>Collected this month</p><strong>${naira(sum(collected))}</strong><p class="small">${collected.length} paid</p></div>
+        <div><p>Collected this month</p><strong>${naira(collectedSum)}</strong><p class="small">${monthPays.length} payment${monthPays.length === 1 ? '' : 's'}</p></div>
         <div><p>Overdue</p><strong style="color:${overdue.length ? 'var(--stamp)' : 'inherit'}">${naira(sum(overdue))}</strong><p class="small">${overdue.length} past due date</p></div>
       </section>
       ${invoices.length ? `
@@ -388,8 +463,14 @@
     app.querySelectorAll('.chip').forEach((c) => { c.onclick = () => { filter = c.dataset.f; renderDashboard(); }; });
   }
 
+  // Payments with dates; older "paid" invoices count as one payment on paidOn.
+  function paymentsOf(i) {
+    if (Array.isArray(i.payments) && i.payments.length) return i.payments.map((p) => ({ amount: Number(p.amount) || 0, date: p.date }));
+    return i.status === 'paid' ? [{ amount: total(i), date: i.paidOn }] : [];
+  }
   function statusOf(i) {
     if (i.status === 'paid') return ['paid', 'Paid'];
+    if (isPart(i) && !isOverdue(i)) return ['part', `Part paid · ${naira(balance(i), i)} left`];
     if (isOverdue(i)) { const d = daysBetween(i.due, today()); return ['overdue', `${d} day${d > 1 ? 's' : ''} late`]; }
     const d = daysBetween(today(), i.due);
     return ['pending', d === 0 ? 'Due today' : `Due in ${d} day${d > 1 ? 's' : ''}`];
@@ -398,14 +479,15 @@
     const [cls, label] = statusOf(i);
     return `<a class="inv" href="#/inv/${i.id}">
       <div class="inv-who"><strong>${esc(i.customer)}</strong><span>${esc(i.number)} · ${esc(fmtDate(i.created))}</span></div>
-      <div class="inv-amt">${naira(total(i), i)}</div>
+      <div class="inv-amt">${naira(i.status === 'paid' ? total(i) : balance(i), i)}</div>
       <span class="status ${cls}">${label}</span>
     </a>`;
   }
 
   // ---------- New invoice ----------
-  function renderNew() {
+  function renderNew(custKey) {
     shopNav();
+    const pre = custKey ? customersList().find((c) => c.key === decodeURIComponent(custKey)) : null;
     const sym = BM.symbol(cur()).trim();
     const draft = {
       number: '', customer: '', customerPhone: '', items: [{ desc: '', qty: 1, price: '' }],
@@ -423,6 +505,9 @@
             <div class="field"><label for="cphone">Customer’s WhatsApp <span class="hint">(optional)</span></label><div class="phone"><select class="input" id="cdial" aria-label="Customer country code">${dialOptions(profile.waCountry || profile.country || 'NG')}</select><input class="input" id="cphone" inputmode="tel" placeholder="901 234 5678"></div></div>
           </div>
           <div class="field" style="margin-bottom:6px"><span class="label">What they bought</span></div>
+          ${products.length ? `<div class="quick" role="group" aria-label="Add a saved product">${products.map((x) => `<button type="button" class="qchip" data-pid="${x.id}">${esc(x.name)} <em>${naira(x.price)}</em></button>`).join('')}</div>`
+            : '<p class="hint" style="margin:0 0 10px">Tip: save your items under <a href="#/products">Products</a> to add them in one tap.</p>'}
+          <datalist id="prodlist">${products.map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist>
           <div class="items-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>Price</span><span></span></div>
           <div class="items" id="items"></div>
           <button type="button" class="linkish" id="addItem" style="margin-bottom:20px">Add another item</button>
@@ -440,7 +525,7 @@
     function drawItems() {
       itemsEl.innerHTML = draft.items.map((it, n) => `
         <div class="item" data-n="${n}">
-          <input class="input" data-k="desc" aria-label="Item ${n + 1} name" placeholder="e.g. Duvet set (king)" value="${esc(it.desc)}">
+          <input class="input" data-k="desc" list="prodlist" aria-label="Item ${n + 1} name" placeholder="e.g. Duvet set (king)" value="${esc(it.desc)}">
           <input class="input" data-k="qty" aria-label="Item ${n + 1} quantity" inputmode="numeric" value="${esc(it.qty)}">
           <div class="prefix" style="--pl:${sym.length}"><span>${esc(sym)}</span><input class="input" data-k="price" aria-label="Item ${n + 1} price" inputmode="numeric" placeholder="0" value="${esc(it.price)}"></div>
           <button type="button" class="rm" aria-label="Remove item ${n + 1}" ${draft.items.length === 1 ? 'hidden' : ''}>×</button>
@@ -465,9 +550,35 @@
       document.getElementById('pv').innerHTML = slipHTML(view);
       return view;
     }
+    if (pre) {
+      document.getElementById('customer').value = pre.name;
+      document.getElementById('cphone').value = pre.phone || '';
+      if (pre.country) document.getElementById('cdial').value = pre.country;
+    }
     drawItems(); sync();
     const form = document.getElementById('invForm');
-    form.addEventListener('input', sync);
+    form.addEventListener('input', (e) => {
+      // Picking a saved product name fills in its price.
+      if (e.target.dataset.k === 'desc') {
+        const pr = products.find((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase());
+        const priceEl = e.target.closest('.item').querySelector('[data-k=price]');
+        if (pr && !priceEl.value) priceEl.value = pr.price;
+      }
+      sync();
+    });
+    app.querySelectorAll('.qchip').forEach((c) => {
+      c.onclick = () => {
+        sync();
+        const pr = products.find((x) => x.id === c.dataset.pid); if (!pr) return;
+        const same = draft.items.find((it) => it.desc.trim().toLowerCase() === pr.name.toLowerCase());
+        if (same) same.qty = (Number(same.qty) || 0) + 1;
+        else {
+          const empty = draft.items.find((it) => !it.desc.trim() && !String(it.price).trim());
+          if (empty) { empty.desc = pr.name; empty.qty = 1; empty.price = pr.price; } else draft.items.push({ desc: pr.name, qty: 1, price: pr.price });
+        }
+        drawItems(); sync(); toast(`${pr.name} added`);
+      };
+    });
     document.getElementById('addItem').onclick = () => {
       sync(); draft.items.push({ desc: '', qty: 1, price: '' }); drawItems(); sync();
       itemsEl.querySelector('.item:last-child [data-k=desc]').focus();
@@ -511,8 +622,9 @@
     const paid = inv.status === 'paid';
     const link = payUrl(inv);
     const first = (inv.customer || '').split(' ')[0];
-    const msgSend = `Hi ${first}, here’s your invoice from ${inv.biz.name} for ${naira(total(inv), inv)} (${inv.number}).\n\nSee the details and pay here: ${link}\n\nThank you!`;
-    const msgRemind = `Hi ${first}, a gentle reminder about invoice ${inv.number} from ${inv.biz.name}: ${naira(total(inv), inv)}${isOverdue(inv) ? `, due ${fmtDate(inv.due)}` : `, due ${fmtDate(inv.due)}`}.\n\nPay here: ${link}\n\nIf you’ve already sent it, please ignore this. 🙏`;
+    const part = isPart(inv), bal = balance(inv);
+    const msgSend = `Hi ${first}, here’s your invoice from ${inv.biz.name} for ${naira(part ? bal : total(inv), inv)}${part ? ' (balance left)' : ''} (${inv.number}).\n\nSee the details and pay here: ${link}\n\nThank you!`;
+    const msgRemind = `Hi ${first}, a gentle reminder about invoice ${inv.number} from ${inv.biz.name}: ${part ? `balance of ${naira(bal, inv)}` : naira(total(inv), inv)}${isOverdue(inv) ? `, due ${fmtDate(inv.due)}` : `, due ${fmtDate(inv.due)}`}.\n\nPay here: ${link}\n\nIf you’ve already sent it, please ignore this. 🙏`;
     const msgReceipt = `Hi ${first}, we’ve received your payment of ${naira(total(inv), inv)}. Thank you!\n\nHere’s your receipt: ${link}`;
     const [cls, label] = statusOf(inv);
 
@@ -544,9 +656,20 @@
           </section>
           <section>
             <h2>Got the alert?</h2>
-            <p style="margin:0 0 12px;color:var(--muted);font-size:14px">Check your bank app first, then mark it paid. The customer’s link turns into a receipt when you send it.</p>
+            <p style="margin:0 0 12px;color:var(--muted);font-size:14px">Check your bank app first. Paid in full? Mark it paid and the customer’s link turns into a receipt. Paid part of it? Record what came in.</p>
             <div class="group">
-              <button class="btn btn-paid" id="markPaid">Mark as paid</button>
+              <button class="btn btn-paid" id="markPaid">${part ? `Mark balance paid (${naira(bal, inv)})` : 'Mark as paid'}</button>
+              <button class="btn btn-ghost" id="partBtn" aria-expanded="false">Record a part payment</button>
+            </div>
+            <form class="partform" id="partForm" hidden>
+              <label for="partAmt">Amount received</label>
+              <div class="partrow">
+                <div class="prefix" style="--pl:${BM.symbol(inv.biz.currency || cur()).trim().length}"><span>${esc(BM.symbol(inv.biz.currency || cur()).trim())}</span><input class="input" id="partAmt" inputmode="decimal" placeholder="0"></div>
+                <button class="btn btn-primary" type="submit">Record payment</button>
+              </div>
+              <p class="hint">Balance now: ${naira(bal, inv)}</p>
+            </form>
+            <div class="group" style="margin-top:12px">
               <a class="btn btn-ghost" id="remind" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgRemind, inv.customerDial))}">Send a reminder</a>
             </div>
           </section>`}
@@ -556,7 +679,8 @@
               <li><strong>Created</strong> ${esc(fmtDate(inv.created))}</li>
               <li><strong>Due</strong> ${esc(fmtDate(inv.due))}</li>
               ${inv.reminders ? `<li><strong>Reminded</strong> ${inv.reminders} time${inv.reminders > 1 ? 's' : ''}, last on ${esc(fmtDate(inv.lastReminder))}</li>` : ''}
-              ${paid ? `<li><strong>Paid</strong> ${esc(fmtDate(inv.paidOn))}</li>` : ''}
+              ${paymentsOf(inv).map((pm) => `<li><strong>Payment</strong> ${naira(pm.amount, inv)}${pm.date ? ` on ${esc(fmtDate(pm.date))}` : ''}</li>`).join('')}
+              ${paid ? `<li><strong>Paid in full</strong> ${esc(fmtDate(inv.paidOn))}</li>` : part ? `<li><strong>Balance</strong> ${naira(bal, inv)}</li>` : ''}
             </ul>
           </section>
           <section class="group">
@@ -571,13 +695,272 @@
     if ($('copyLink')) $('copyLink').onclick = async () => toast((await copy(link)) ? 'Link copied' : 'Copy failed. Press and hold the link to copy it.');
     if ($('copyMsg')) $('copyMsg').onclick = async () => toast((await copy(msgSend)) ? 'Message copied. Paste it in the DM.' : 'Copy failed');
     if ($('remind')) $('remind').addEventListener('click', () => { inv.reminders = (inv.reminders || 0) + 1; inv.lastReminder = today(); save(); setTimeout(() => renderDetail(id), 300); });
-    if ($('markPaid')) $('markPaid').onclick = () => { inv.status = 'paid'; inv.paidOn = today(); save(); renderDetail(id, { stamp: true }); toast('Marked as paid'); };
-    if ($('markUnpaid')) $('markUnpaid').onclick = () => { inv.status = 'pending'; inv.paidOn = ''; save(); renderDetail(id); toast('Marked as unpaid'); };
+    const addPayment = (amount) => {
+      if (!Array.isArray(inv.payments) || !inv.payments.length) inv.payments = paymentsOf(inv);
+      inv.payments.push({ amount, date: today() });
+      if (balance(inv) <= 0) { inv.status = 'paid'; inv.paidOn = today(); }
+      save();
+    };
+    if ($('markPaid')) $('markPaid').onclick = () => { addPayment(balance(inv)); renderDetail(id, { stamp: true }); toast('Marked as paid'); };
+    if ($('partBtn')) {
+      $('partBtn').onclick = () => { const f = $('partForm'); f.hidden = !f.hidden; $('partBtn').setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) $('partAmt').focus(); };
+      $('partForm').onsubmit = (e) => {
+        e.preventDefault();
+        const amt = Number(String($('partAmt').value).replace(/[^\d.]/g, ''));
+        if (!amt) { $('partAmt').classList.add('err'); $('partAmt').focus(); return; }
+        const amount = Math.min(amt, balance(inv));
+        addPayment(amount);
+        if (inv.status === 'paid') { renderDetail(id, { stamp: true }); toast('Paid in full'); }
+        else { renderDetail(id); toast(`${naira(amount, inv)} recorded. ${naira(balance(inv), inv)} left.`); }
+      };
+    }
+    if ($('markUnpaid')) $('markUnpaid').onclick = () => { inv.status = 'pending'; inv.paidOn = ''; inv.payments = []; save(); renderDetail(id); toast('Marked as unpaid'); };
     $('del').onclick = (e) => {
       const b = e.currentTarget;
       if (b.dataset.armed) { invoices = invoices.filter((i) => i.id !== id); save(); toast('Invoice deleted'); go('#/'); }
       else { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; }
     };
+  }
+
+  // ---------- Customers (built from invoices, nothing extra to type) ----------
+  function customersList() {
+    const map = new Map();
+    invoices.forEach((i) => {
+      const phone = BM.waNumber(i.customerPhone, i.customerDial);
+      const k = phone ? 'p' + phone : 'n' + String(i.customer || '').trim().toLowerCase();
+      if (!map.has(k)) map.set(k, { key: k, name: i.customer, phone: i.customerPhone || '', country: i.customerCountry || '', dial: i.customerDial || '', invoices: [] });
+      map.get(k).invoices.push(i);
+    });
+    return [...map.values()].map((c) => {
+      c.invoices.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+      const latest = c.invoices[0];
+      c.name = latest.customer; c.phone = latest.customerPhone || c.phone; c.country = latest.customerCountry || c.country; c.dial = latest.customerDial || c.dial;
+      c.spent = c.invoices.reduce((s, i) => s + paidSum(i), 0);
+      c.owes = c.invoices.reduce((s, i) => s + (i.status === 'paid' ? 0 : balance(i)), 0);
+      c.last = latest.created;
+      return c;
+    }).sort((a, b) => b.spent - a.spent || (b.last || '').localeCompare(a.last || ''));
+  }
+  const initialsOf = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+
+  function renderCustomers() {
+    shopNav();
+    const list = customersList();
+    app.innerHTML = `
+      <div class="page-head"><div><h1>Customers</h1><p>${list.length ? `${list.length} ${list.length === 1 ? 'person has' : 'people have'} bought from you` : 'Customers appear here after their first invoice.'}</p></div></div>
+      ${list.length ? `
+      <div class="list lift-me">
+        <div class="searchrow"><input class="input" id="q" type="search" placeholder="Search customers" aria-label="Search customers"></div>
+        <div id="clist">${list.map(custRow).join('')}</div>
+      </div>` : `
+      <div class="list lift-me"><div class="empty"><h2>No customers yet</h2><p>Create an invoice and the customer is saved here automatically.</p><a class="btn btn-primary" href="#/new">New invoice</a></div></div>`}`;
+    const q = document.getElementById('q');
+    if (q) q.oninput = () => {
+      const t = q.value.trim().toLowerCase();
+      document.getElementById('clist').innerHTML = list.filter((c) => c.name.toLowerCase().includes(t) || (c.phone || '').includes(t)).map(custRow).join('') || '<div class="empty"><p>No customer matches that.</p></div>';
+    };
+  }
+  function custRow(c) {
+    const n = c.invoices.length;
+    return `<a class="inv cust" href="#/customer/${encodeURIComponent(c.key)}">
+      <span class="cav" aria-hidden="true">${esc(initialsOf(c.name))}</span>
+      <div class="inv-who"><strong>${esc(c.name)}</strong><span>${n} order${n === 1 ? '' : 's'} · last ${esc(fmtDate(c.last))}</span>
+        ${c.owes ? `<span class="status overdue owes">Owes ${naira(c.owes)}</span>` : ''}</div>
+      <div class="cust-right"><div class="inv-amt">${naira(c.spent)}</div><span class="small-muted">spent</span></div>
+    </a>`;
+  }
+  function renderCustomer(k) {
+    shopNav();
+    const c = customersList().find((x) => x.key === k);
+    if (!c) { go('#/customers'); return; }
+    const first = c.name.split(' ')[0];
+    app.innerHTML = `
+      <a class="back" href="#/customers">← Customers</a>
+      <div class="page-head">
+        <div><h1>${esc(c.name)}</h1><p>${c.phone ? esc(c.phone) + ' · ' : ''}customer since ${esc(fmtDate(c.invoices[c.invoices.length - 1].created))}</p></div>
+        <div class="group">
+          <a class="btn btn-primary" href="#/new/${encodeURIComponent(c.key)}">New invoice for ${esc(first)}</a>
+          ${c.phone ? `<a class="btn btn-ghost" target="_blank" rel="noopener" href="${esc(waLink(c.phone, `Hi ${first}, `, c.dial))}">Chat on WhatsApp</a>` : ''}
+        </div>
+      </div>
+      <section class="ledger" aria-label="Customer summary">
+        <div class="owed"><p>Total spent</p><strong>${naira(c.spent)}</strong><p class="small">across ${c.invoices.length} order${c.invoices.length === 1 ? '' : 's'}</p></div>
+        <div><p>Owes you</p><strong style="color:${c.owes ? 'var(--stamp)' : 'inherit'}">${naira(c.owes)}</strong><p class="small">${c.owes ? 'unpaid balance' : 'all settled'}</p></div>
+        <div><p>Average order</p><strong>${naira(c.invoices.reduce((s, i) => s + total(i), 0) / c.invoices.length)}</strong><p class="small">per invoice</p></div>
+      </section>
+      <h2 class="section-title">Invoices</h2>
+      <div class="list">${c.invoices.map(rowHTML).join('')}</div>`;
+  }
+
+  // ---------- Products ----------
+  function soldCount(name) {
+    const n = name.trim().toLowerCase();
+    return invoices.reduce((s, i) => s + (i.items || []).filter((it) => String(it.desc).trim().toLowerCase() === n).reduce((q, it) => q + (Number(it.qty) || 0), 0), 0);
+  }
+  function renderProducts(editId = null) {
+    shopNav();
+    const sym = BM.symbol(cur()).trim();
+    app.innerHTML = `
+      <div class="page-head"><div><h1>Products</h1><p>Save what you sell once. Then add it to any invoice in one tap.</p></div></div>
+      <form class="panel lift-me addprod" id="addProd" novalidate>
+        <div class="field"><label for="pname">Product name</label><input class="input" id="pname" placeholder="e.g. Duvet set (king)" autocomplete="off"></div>
+        <div class="field"><label for="pprice">Price</label><div class="prefix" style="--pl:${sym.length}"><span>${esc(sym)}</span><input class="input" id="pprice" inputmode="decimal" placeholder="0"></div></div>
+        <button class="btn btn-primary" type="submit">Add product</button>
+      </form>
+      <div class="list prodlist">${products.length ? products.map((x) => x.id === editId ? `
+        <form class="inv prod editing" data-id="${x.id}">
+          <input class="input" name="n" value="${esc(x.name)}" aria-label="Product name">
+          <div class="prefix" style="--pl:${sym.length}"><span>${esc(sym)}</span><input class="input" name="p" inputmode="decimal" value="${esc(x.price)}" aria-label="Price"></div>
+          <div class="group"><button class="btn btn-primary btn-sm" type="submit">Save</button><button class="btn btn-ghost btn-sm" type="button" data-cancel>Cancel</button></div>
+        </form>` : `
+        <div class="inv prod" data-id="${x.id}">
+          <div class="inv-who"><strong>${esc(x.name)}</strong><span>${soldCount(x.name) ? `${soldCount(x.name)} sold` : 'Not sold yet'}</span></div>
+          <div class="inv-amt">${naira(x.price)}</div>
+          <div class="group prod-acts"><button class="linkish" data-edit>Edit</button><button class="linkish danger" data-del>Delete</button></div>
+        </div>`).join('') : '<div class="empty"><h2>No products yet</h2><p>Add your first one above. It’ll show as a one-tap button when you create invoices.</p></div>'}
+      </div>`;
+    const $ = (id) => document.getElementById(id);
+    $('addProd').onsubmit = (e) => {
+      e.preventDefault();
+      const name = $('pname').value.trim(); const price = Number(String($('pprice').value).replace(/[^\d.]/g, ''));
+      $('pname').classList.toggle('err', !name); $('pprice').classList.toggle('err', !price);
+      if (!name || !price) { (name ? $('pprice') : $('pname')).focus(); return; }
+      products.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name, price });
+      save(); toast(`${name} saved`); renderProducts(); document.getElementById('pname').focus();
+    };
+    app.querySelector('.prodlist').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-id]'); if (!row) return;
+      const id = row.dataset.id;
+      if (e.target.hasAttribute('data-edit')) renderProducts(id);
+      if (e.target.hasAttribute('data-cancel')) renderProducts();
+      if (e.target.hasAttribute('data-del')) {
+        if (e.target.dataset.armed) { products = products.filter((x) => x.id !== id); save(); toast('Product deleted'); renderProducts(); }
+        else { e.target.dataset.armed = '1'; e.target.textContent = 'Tap again to delete'; }
+      }
+    });
+    const ed = app.querySelector('form.editing');
+    if (ed) {
+      ed.n.focus();
+      ed.onsubmit = (e) => {
+        e.preventDefault();
+        const x = products.find((p) => p.id === ed.dataset.id);
+        const name = ed.n.value.trim(); const price = Number(String(ed.p.value).replace(/[^\d.]/g, ''));
+        if (!name || !price) { toast('Add a name and a price'); return; }
+        x.name = name; x.price = price; save(); toast('Product updated'); renderProducts();
+      };
+    }
+  }
+
+  // ---------- Insights ----------
+  function renderInsights() {
+    shopNav();
+    const pays = invoices.flatMap((i) => paymentsOf(i).map((p) => ({ ...p, inv: i }))).filter((p) => p.date);
+    const t = today();
+    const last30 = pays.filter((p) => daysBetween(p.date, t) <= 30 && daysBetween(p.date, t) >= 0);
+    const paidInvs = invoices.filter((i) => i.status === 'paid' && i.paidOn && i.created);
+    const avgDays = paidInvs.length ? paidInvs.reduce((s, i) => s + Math.max(0, daysBetween(i.created, i.paidOn)), 0) / paidInvs.length : null;
+    const custs = customersList();
+    const repeat = custs.filter((c) => c.invoices.length > 1).length;
+
+    // Last 8 weeks, oldest first
+    const weeks = Array.from({ length: 8 }, (_, n) => {
+      const i = 7 - n; const end = addDays(t, -i * 7); const start = addDays(end, -6);
+      const inWeek = pays.filter((p) => p.date >= start && p.date <= end);
+      return { start, end, sum: inWeek.reduce((s, p) => s + p.amount, 0), count: inWeek.length };
+    });
+    const sellers = new Map();
+    invoices.forEach((i) => (i.items || []).forEach((it) => {
+      const k = String(it.desc).trim(); if (!k) return;
+      const v = sellers.get(k) || { name: k, qty: 0, amount: 0 };
+      v.qty += Number(it.qty) || 0; v.amount += (Number(it.qty) || 0) * (Number(it.price) || 0); sellers.set(k, v);
+    }));
+    const best = [...sellers.values()].sort((a, b) => b.qty - a.qty || b.amount - a.amount).slice(0, 5);
+    const top = custs.filter((c) => c.spent > 0).slice(0, 5);
+
+    app.innerHTML = `
+      <div class="page-head"><div><h1>Insights</h1><p>How your shop is doing, from your own invoices.</p></div></div>
+      ${invoices.length ? `
+      <section class="ledger" aria-label="Key numbers">
+        <div class="owed"><p>Collected in the last 30 days</p><strong>${naira(last30.reduce((s, p) => s + p.amount, 0))}</strong><p class="small">${last30.length} payment${last30.length === 1 ? '' : 's'}</p></div>
+        <div><p>Average time to get paid</p><strong>${avgDays === null ? '–' : `${avgDays.toFixed(1)} days`}</strong><p class="small">from invoice to full payment</p></div>
+        <div><p>Repeat customers</p><strong>${custs.length ? Math.round((repeat / custs.length) * 100) : 0}%</strong><p class="small">${repeat} of ${custs.length} came back</p></div>
+      </section>
+      <section class="panel chartpanel">
+        <h2 class="panel-title">Money collected each week</h2>
+        ${weekChart(weeks)}
+      </section>
+      <div class="two">
+        <section class="panel">
+          <h2 class="panel-title">Top customers</h2>
+          ${top.length ? hbars(top.map((c) => ({ label: c.name, value: c.spent, text: naira(c.spent), href: `#/customer/${encodeURIComponent(c.key)}` }))) : '<p class="small-muted">No payments yet.</p>'}
+        </section>
+        <section class="panel">
+          <h2 class="panel-title">Best sellers</h2>
+          ${best.length ? hbars(best.map((b) => ({ label: b.name, value: b.qty, text: `${b.qty} sold` }))) : '<p class="small-muted">No items yet.</p>'}
+        </section>
+      </div>` : `
+      <div class="list lift-me"><div class="empty"><h2>Nothing to show yet</h2><p>Send a few invoices and your sales, top customers and best sellers will show up here.</p><a class="btn btn-primary" href="#/new">New invoice</a></div></div>`}`;
+    wireChart();
+  }
+
+  // Single-series weekly bar chart (SVG). One hue, rounded data-ends, hover tooltip, table for screen readers.
+  function weekChart(weeks) {
+    // Draw at the real on-screen width so text stays its true size.
+    const W = Math.max(300, Math.min(1080, (app.clientWidth || 640) - 48)), H = 240, padL = 8, padR = 8, padT = 28, padB = 30;
+    const max = Math.max(...weeks.map((w) => w.sum), 1);
+    const nice = (() => { const step = 10 ** Math.floor(Math.log10(max)) / 5; return Math.ceil(max / step) * step; })();
+    const cw = (W - padL - padR) / weeks.length, bw = Math.min(44, cw * 0.56);
+    const y = (v) => padT + (H - padT - padB) * (1 - v / nice);
+    const base = y(0);
+    const bars = weeks.map((w, i) => {
+      const x = padL + cw * i + (cw - bw) / 2; const top = y(w.sum); const h = base - top; const r = Math.min(4, h);
+      const path = h > 0 ? `M${x},${base} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${base} Z` : '';
+      const label = new Date(w.start + 'T12:00:00').toLocaleDateString('en-NG', { day: 'numeric', month: 'short' });
+      const isMax = w.sum === max && w.sum > 0;
+      return `<g class="wk" data-i="${i}" tabindex="0" role="img" aria-label="Week of ${label}: ${naira(w.sum)}">
+        <rect class="hit" x="${padL + cw * i}" y="${padT - 20}" width="${cw}" height="${H - padT + 20}" fill="transparent"/>
+        ${path ? `<path class="bar${i === weeks.length - 1 ? ' now' : ''}" d="${path}"/>` : `<line x1="${x}" x2="${x + bw}" y1="${base}" y2="${base}" class="zero"/>`}
+        ${isMax ? `<text class="vlabel" x="${x + bw / 2}" y="${top - 8}" text-anchor="middle">${esc(compact(w.sum))}</text>` : ''}
+        <text class="xlabel" x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${i === weeks.length - 1 ? 'This week' : esc(label)}</text>
+      </g>`;
+    }).join('');
+    const grid = [0.5, 1].map((f) => `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(nice * f)}" y2="${y(nice * f)}"/>`).join('');
+    window.__weeks = weeks;
+    return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Money collected per week, last 8 weeks">${grid}<line class="axis" x1="${padL}" x2="${W - padR}" y1="${base}" y2="${base}"/>${bars}</svg><div class="tip" id="tip" hidden></div></div>
+      <table class="sr"><caption>Money collected per week</caption><tr><th>Week starting</th><th>Collected</th><th>Payments</th></tr>${weeks.map((w) => `<tr><td>${esc(fmtDate(w.start))}</td><td>${naira(w.sum)}</td><td>${w.count}</td></tr>`).join('')}</table>`;
+  }
+  function compact(v) {
+    const sym = BM.symbol(cur()).trim();
+    if (v >= 1e6) return sym + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'm';
+    if (v >= 1e3) return sym + Math.round(v / 1e3) + 'k';
+    return sym + Math.round(v);
+  }
+  function wireChart() {
+    const chart = app.querySelector('.chart'); if (!chart) return;
+    const tip = document.getElementById('tip');
+    const show = (g) => {
+      const w = window.__weeks[g.dataset.i];
+      tip.innerHTML = `<strong>${naira(w.sum)}</strong><span>${esc(fmtDate(w.start))} – ${esc(fmtDate(w.end))}</span><span>${w.count} payment${w.count === 1 ? '' : 's'}</span>`;
+      tip.hidden = false;
+      const cb = chart.getBoundingClientRect(), gb = g.querySelector('.hit').getBoundingClientRect();
+      const left = Math.min(Math.max(gb.left - cb.left + gb.width / 2, 70), cb.width - 70);
+      tip.style.left = left + 'px';
+      chart.querySelectorAll('.wk').forEach((x) => x.classList.toggle('dim', x !== g));
+    };
+    const hide = () => { tip.hidden = true; chart.querySelectorAll('.wk').forEach((x) => x.classList.remove('dim')); };
+    chart.querySelectorAll('.wk').forEach((g) => {
+      g.addEventListener('mouseenter', () => show(g)); g.addEventListener('focus', () => show(g));
+      g.addEventListener('click', () => show(g));
+    });
+    chart.addEventListener('mouseleave', hide);
+    chart.querySelectorAll('.wk').forEach((g) => g.addEventListener('blur', hide));
+  }
+  function hbars(rows) {
+    const max = Math.max(...rows.map((r) => r.value), 1);
+    return `<ol class="hbars">${rows.map((r) => `<li>
+      ${r.href ? `<a href="${r.href}">${esc(r.label)}</a>` : `<span>${esc(r.label)}</span>`}
+      <span class="hb-track" aria-hidden="true"><span class="hb-fill" style="width:${Math.max(3, (r.value / max) * 100)}%"></span></span>
+      <strong>${esc(r.text)}</strong></li>`).join('')}</ol>`;
   }
 
   route();

@@ -67,13 +67,20 @@ const BM = (() => {
   // ---- Invoice maths ----
   const subtotal = (inv) => (inv.items || []).reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
   const total = (inv) => subtotal(inv) + (Number(inv.delivery) || 0);
+  // Part payments: inv.payments = [{ amount, date }]. Older invoices marked paid count as fully paid.
+  const paidSum = (inv) => {
+    if (Array.isArray(inv.payments) && inv.payments.length) return inv.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    return inv.status === 'paid' ? total(inv) : 0;
+  };
+  const balance = (inv) => Math.max(0, Math.round((total(inv) - paidSum(inv)) * 100) / 100);
+  const isPart = (inv) => inv.status !== 'paid' && paidSum(inv) > 0;
 
   // ---- Dates ----
   const today = () => new Date().toISOString().slice(0, 10);
   const addDays = (iso, d) => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.toISOString().slice(0, 10); };
   const fmtDate = (iso) => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
-  const isOverdue = (inv) => inv.status !== 'paid' && inv.due && daysBetween(inv.due, today()) > 0;
+  const isOverdue = (inv) => inv.status !== 'paid' && balance(inv) > 0 && inv.due && daysBetween(inv.due, today()) > 0;
 
   // ---- Phone numbers → WhatsApp links ----
   // dial = country calling code (e.g. "234"). Handles "0803…", "803…", "+234 803…" and "234803…".
@@ -113,7 +120,7 @@ const BM = (() => {
       v: 1, i: inv.number, c: inv.customer, cp: waNumber(inv.customerPhone, inv.customerDial),
       it: (inv.items || []).map((x) => [x.desc, Number(x.qty) || 0, Number(x.price) || 0]),
       d: Number(inv.delivery) || 0, n: inv.note || '', cr: inv.created, du: inv.due,
-      s: inv.status === 'paid' ? 1 : 0, pd: inv.paidOn || '',
+      s: inv.status === 'paid' ? 1 : 0, pd: inv.paidOn || '', pp: inv.status === 'paid' ? 0 : paidSum(inv),
       b: [b.name, b.ig, waNumber(b.wa, b.waDial), b.bank, b.acct, b.acctName, b.payLink || '', b.currency || 'NGN'],
     };
   }
@@ -123,7 +130,7 @@ const BM = (() => {
       number: p.i, customer: p.c, customerPhone: p.cp,
       items: (p.it || []).map(([desc, qty, price]) => ({ desc, qty, price })),
       delivery: p.d, note: p.n, created: p.cr, due: p.du,
-      status: p.s ? 'paid' : 'pending', paidOn: p.pd,
+      status: p.s ? 'paid' : 'pending', paidOn: p.pd, payments: p.pp ? [{ amount: p.pp, date: '' }] : [],
       biz: { name, ig, wa, waDial: '', bank, acct, acctName, payLink, currency: currency || 'NGN' },
     };
   }
@@ -165,12 +172,14 @@ const BM = (() => {
       <div class="slip-row"><span>${esc(x.desc || 'Item')}${Number(x.qty) > 1 ? ` <em>× ${Number(x.qty)}</em>` : ''}</span><span>${m((Number(x.qty) || 0) * (Number(x.price) || 0))}</span></div>`).join('')
       : '<div class="slip-row slip-empty"><span>Add an item to see it here</span><span></span></div>';
     const paid = inv.status === 'paid';
+    const part = !paid && paidSum(inv) > 0;
     return `
     <article class="slip${paid ? ' is-paid' : ''}${opts.stampAnim ? ' stamp-in' : ''}" aria-label="Invoice ${esc(inv.number)}">
       <header class="slip-head">
-        <div>
-          <p class="slip-biz">${esc(b.name || 'Your shop')}</p>
-          ${b.ig ? `<p class="slip-ig">@${esc(String(b.ig).replace(/^@/, ''))}</p>` : ''}
+        <div class="slip-who">
+          ${b.logo ? `<img class="slip-logo" src="${esc(b.logo)}" alt="">` : ''}
+          <div><p class="slip-biz">${esc(b.name || 'Your shop')}</p>
+          ${b.ig ? `<p class="slip-ig">@${esc(String(b.ig).replace(/^@/, ''))}</p>` : ''}</div>
         </div>
         <div class="slip-no"><span>${paid ? 'Receipt' : 'Invoice'}</span><strong>${esc(inv.number || '')}</strong></div>
       </header>
@@ -181,7 +190,9 @@ const BM = (() => {
       <div class="slip-items">${rows}
         ${Number(inv.delivery) ? `<div class="slip-row slip-sub"><span>Delivery</span><span>${m(inv.delivery)}</span></div>` : ''}
       </div>
-      <div class="slip-total"><span>${paid ? 'Paid' : 'Total to pay'}</span><strong>${m(total(inv))}</strong></div>
+      ${part ? `<div class="slip-row slip-sub slip-pp"><span>Total</span><span>${m(total(inv))}</span></div>
+      <div class="slip-row slip-sub slip-pp"><span>Paid so far</span><span>− ${m(paidSum(inv))}</span></div>` : ''}
+      <div class="slip-total"><span>${paid ? 'Paid' : part ? 'Balance to pay' : 'Total to pay'}</span><strong>${m(paid ? total(inv) : balance(inv))}</strong></div>
       ${!paid && (b.bank || b.acct) ? `
       <div class="slip-bank">
         <span>Transfer to</span>
@@ -205,7 +216,7 @@ const BM = (() => {
 
     const items = (inv.items || []).filter((i) => i.desc || i.price).slice(0, 7);
     const left = 110, right = W - 110;
-    const slipH = 446 + items.length * 62 + (Number(inv.delivery) ? 62 : 0) + 80 + (!paid && b.acct ? 200 : 0) + 96;
+    const slipH = 446 + items.length * 62 + (Number(inv.delivery) ? 62 : 0) + 80 + (!paid && b.acct ? 200 : 0) + 96 + (!paid && paidSum(inv) > 0 ? 90 : 0);
     const top = Math.max(80, Math.round((H - 90 - slipH) / 2));
     const bottom = Math.min(top + slipH, H - 110);
 
@@ -220,12 +231,20 @@ const BM = (() => {
 
     const P = left + 64, R = right - 64; let y = top + 96;
     x.fillStyle = '#18213F'; x.textBaseline = 'alphabetic';
-    x.font = `800 52px ${UI}`; x.fillText(clip(x, b.name || 'Your shop', 520), P, y);
+    let nameX = P;
+    if (b.logo) {
+      try {
+        const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = b.logo; });
+        x.save(); x.beginPath(); x.arc(P + 40, y - 18, 40, 0, Math.PI * 2); x.clip(); x.drawImage(img, P, y - 58, 80, 80); x.restore();
+        nameX = P + 100;
+      } catch { /* skip logo */ }
+    }
+    x.fillStyle = '#18213F'; x.font = `800 52px ${UI}`; x.fillText(clip(x, b.name || 'Your shop', 520 - (nameX - P)), nameX, y);
     x.textAlign = 'right'; x.font = `600 26px ${UI}`; x.fillStyle = '#5A6282';
     x.fillText(paid ? 'Receipt' : 'Invoice', R, y - 34);
     x.font = `700 34px ${MONO}`; x.fillStyle = '#18213F'; x.fillText(inv.number || '', R, y + 4);
     x.textAlign = 'left';
-    if (b.ig) { x.font = `500 28px ${UI}`; x.fillStyle = '#5A6282'; x.fillText('@' + String(b.ig).replace(/^@/, ''), P, y + 44); }
+    if (b.ig) { x.font = `500 28px ${UI}`; x.fillStyle = '#5A6282'; x.fillText('@' + String(b.ig).replace(/^@/, ''), nameX, y + 44); }
 
     y += 120; dash(x, P, R, y); y += 70;
     x.font = `500 26px ${UI}`; x.fillStyle = '#5A6282';
@@ -244,8 +263,14 @@ const BM = (() => {
     if (Number(inv.delivery)) { x.textAlign = 'left'; x.fillStyle = '#5A6282'; x.fillText('Delivery', P, y); x.textAlign = 'right'; x.fillText(m(inv.delivery), R, y); y += 62; }
     x.textAlign = 'left'; y -= 10; dash(x, P, R, y); y += 90;
 
-    x.font = `600 30px ${UI}`; x.fillStyle = '#5A6282'; x.fillText(paid ? 'Paid' : 'Total to pay', P, y);
-    x.textAlign = 'right'; x.font = `800 72px ${UI}`; x.fillStyle = '#18213F'; x.fillText(m(total(inv)), R, y + 6);
+    const part = !paid && paidSum(inv) > 0;
+    if (part) {
+      y -= 30; x.font = `400 28px ${MONO}`; x.fillStyle = '#5A6282';
+      x.fillText('Total', P, y); x.textAlign = 'right'; x.fillText(m(total(inv)), R, y); x.textAlign = 'left'; y += 46;
+      x.fillText('Paid so far', P, y); x.textAlign = 'right'; x.fillText('- ' + m(paidSum(inv)), R, y); x.textAlign = 'left'; y += 74;
+    }
+    x.font = `600 30px ${UI}`; x.fillStyle = '#5A6282'; x.fillText(paid ? 'Paid' : part ? 'Balance to pay' : 'Total to pay', P, y);
+    x.textAlign = 'right'; x.font = `800 72px ${UI}`; x.fillStyle = '#18213F'; x.fillText(m(paid ? total(inv) : balance(inv)), R, y + 6);
     x.textAlign = 'left';
 
     if (!paid && b.acct) {
@@ -289,6 +314,22 @@ const BM = (() => {
     }, 'image/png');
   }
 
+  // ---- Shop picture: crop to a square and shrink so it stays small in storage ----
+  function shrinkImage(file, size = 256) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file); const im = new Image();
+      im.onload = () => {
+        const side = Math.min(im.naturalWidth, im.naturalHeight);
+        const c = document.createElement('canvas'); c.width = size; c.height = size;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+        g.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+        URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Not an image')); };
+      im.src = url;
+    });
+  }
+
   // ---- Logo: a rubber "paid" stamp with a tick ----
   const logo = (cls = '') => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="32" cy="32" r="20.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21.5 33l7 7 14.5-16" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -310,5 +351,5 @@ const BM = (() => {
     return JSON.parse(new TextDecoder().decode(pt));
   }
 
-  return { logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
+  return { shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
 })();

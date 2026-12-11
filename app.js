@@ -166,7 +166,11 @@
     const f = document.getElementById('forgot');
     const wipeFlow = (btn) => {
       if (btn.dataset.armed) { wipeAll(); toast('Everything cleared. Set up your shop again.'); go('#/welcome'); route(); }
-      else { btn.dataset.armed = '1'; btn.textContent = 'This deletes all invoices on this device. Tap again to continue.'; btn.classList.add('danger'); }
+      else {
+        btn.dataset.armed = '1'; btn.classList.add('danger');
+        btn.textContent = store.get('recovery', null) ? 'Starting fresh deletes all invoices on this device. Tap again to continue.'
+          : 'No recovery code was set up for this PIN, so the only way back in is to start fresh. That deletes all invoices on this device. Tap again to continue.';
+      }
     };
     f.onclick = () => {
       if (!store.get('recovery', null)) { wipeFlow(f); return; }

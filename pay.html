@@ -33,8 +33,11 @@
     const sentMsg = `Hi ${b.name}, I’ve sent ${amt} for invoice ${inv.number} (${inv.customer}). Please confirm. Thank you!`;
 
     root.innerHTML = `
-      <p class="from">${paid ? 'Your receipt from' : 'Invoice from'} <strong style="color:var(--ink)">${esc(b.name)}</strong></p>
-      ${slipHTML(inv)}
+      <div class="band">
+        <a class="pay-mark" href="./">${BM.logo()}<span>Balance<i>Me</i></span></a>
+        <p class="from">${paid ? 'Your receipt from' : 'Invoice from'} <strong>${esc(b.name)}</strong></p>
+      </div>
+      ${slipHTML(inv).replace('class="slip', 'class="lift slip')}
       ${paid ? `
       <div class="paybox">
         <h2>Payment received. Thank you!</h2>

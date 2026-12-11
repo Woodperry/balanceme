@@ -289,5 +289,26 @@ const BM = (() => {
     }, 'image/png');
   }
 
-  return { COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
+  // ---- Logo: a rubber "paid" stamp with a tick ----
+  const logo = (cls = '') => `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="32" cy="32" r="20.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21.5 33l7 7 14.5-16" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  // ---- PIN encryption: PBKDF2 (SHA-256) → AES-GCM 256, all in the browser ----
+  const toB64 = (u8) => { let b = ''; u8.forEach((x) => { b += String.fromCharCode(x); }); return btoa(b); };
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const newSalt = () => toB64(crypto.getRandomValues(new Uint8Array(16)));
+  async function deriveKey(pin, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: fromB64(salt), iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function seal(key, salt, obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+    return { v: 1, salt, iv: toB64(iv), ct: toB64(new Uint8Array(ct)) };
+  }
+  async function unseal(key, vault) {
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(vault.iv) }, key, fromB64(vault.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+
+  return { logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
 })();

@@ -202,7 +202,7 @@ legend { font-weight: 700; font-size: 17px; margin-bottom: 12px; padding: 0; }
 .danger { color: var(--stamp); }
 
 /* ---------- Customer pay page ---------- */
-.pay { max-width: 480px; margin: 0 auto; padding: 10px 18px 60px; }
+.pay { max-width: 480px; margin: 0 auto; padding: 0 18px 60px; }
 .pay .from { text-align: center; color: var(--muted); font-size: 14px; margin: 6px 0 16px; }
 .paybox { background: var(--paper); border-radius: 16px; padding: 18px; margin-top: 22px; display: grid; gap: 12px; }
 .paybox h2 { font-size: 17px; margin: 0; }
@@ -264,3 +264,124 @@ select.input { appearance: auto; cursor: pointer; }
 .bank-chip { border: 0; background: var(--paper); color: var(--ink); padding: 7px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: inset 0 0 0 1.5px var(--line); }
 .bank-chip:hover { box-shadow: inset 0 0 0 1.5px var(--biro); }
 .bank-chip[aria-pressed="true"] { background: var(--biro); color: #fff; box-shadow: none; }
+
+/* ================= Adire theme ================= */
+:root {
+  --indigo: #1B2563;
+  --indigo-2: #26338A;
+  --on-dark: #FFFFFF;
+  --on-dark-muted: rgba(255, 255, 255, .74);
+  --stamp-light: #FF6B7F;
+  --adire: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.12' stroke-width='2'%3E%3Ccircle cx='40' cy='40' r='9'/%3E%3Ccircle cx='40' cy='40' r='19'/%3E%3Ccircle cx='40' cy='40' r='29'/%3E%3Cpath d='M88 18h56M88 30h56M88 42h56M88 54h56' stroke-dasharray='5 6'/%3E%3Cpath d='M8 102l16 14 16-14 16 14 16-14M8 128l16 14 16-14 16 14 16-14'/%3E%3Cpath d='M96 96l38 38M134 96l-38 38'/%3E%3Crect x='101' y='101' width='28' height='28' transform='rotate(45 115 115)'/%3E%3C/g%3E%3Cg fill='%23fff' fill-opacity='.12'%3E%3Ccircle cx='115' cy='115' r='4'/%3E%3Ccircle cx='80' cy='80' r='3'/%3E%3Ccircle cx='0' cy='80' r='3'/%3E%3Ccircle cx='160' cy='80' r='3'/%3E%3Ccircle cx='80' cy='0' r='3'/%3E%3Ccircle cx='80' cy='160' r='3'/%3E%3Ccircle cx='40' cy='40' r='3'/%3E%3C/g%3E%3C/svg%3E");
+}
+body { overflow-x: clip; }
+.top { background: var(--indigo) var(--adire) center top / 160px; color: var(--on-dark); }
+.bar { height: 72px; padding: 0 20px; }
+.mark { align-items: center; gap: 8px; color: var(--on-dark); }
+.mark span { display: inline-flex; align-items: baseline; }
+.mark i { color: var(--stamp-light); }
+.mark-stamp { width: 30px; height: 30px; color: var(--stamp-light); transform: rotate(-12deg); }
+.shopname { color: var(--on-dark-muted); }
+.top .btn-ghost, body.dark .btn-ghost { color: var(--on-dark); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .38); }
+.top .btn-ghost:hover, body.dark .btn-ghost:hover { background: rgba(255, 255, 255, .1); }
+.top :focus-visible, body.dark :focus-visible, .band :focus-visible { outline-color: #fff; }
+
+/* Indigo band that continues the header behind each page heading */
+.band {
+  background: var(--indigo) var(--adire) center -72px / 160px; color: var(--on-dark);
+  margin: 0 calc(50% - 50vw); padding: 6px calc(50vw - 50%) 74px;
+}
+.band .page-head { margin: 10px 0 0; }
+.band .page-head h1 { color: var(--on-dark); }
+.band .page-head p { color: var(--on-dark-muted); }
+.band .back { color: var(--on-dark); margin-top: 6px; }
+.band .btn-primary { background: #fff; color: var(--indigo); }
+.band .btn-primary:hover { background: #E9ECFF; }
+.lift { margin-top: -52px; position: relative; box-shadow: 0 18px 40px -24px rgba(27, 37, 99, .45); }
+.builder.lift, .list.lift { box-shadow: none; }
+.builder.lift .preview-label { color: var(--on-dark-muted); }
+.detail { margin-top: 28px; }
+
+/* Full-indigo pages: welcome and PIN lock */
+body.dark { background: var(--indigo) var(--adire) center top / 160px; color: var(--on-dark); }
+body.dark .top { background: transparent; }
+body.dark .welcome .lede { color: var(--on-dark-muted); }
+body.dark .welcome .how li { color: var(--on-dark); }
+body.dark .welcome .how li::before { color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .6); }
+body.dark .btn-primary { background: #fff; color: var(--indigo); }
+body.dark .btn-primary:hover { background: #E9ECFF; }
+body.dark .welcome-slip .slip { box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .5); color: var(--ink); }
+body.dark #toast { background: #fff; color: var(--indigo); }
+
+/* Shop setup PIN section */
+.check { display: flex; gap: 10px; align-items: center; font-weight: 600; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--biro); }
+.pin-on { margin: 0 0 12px; font-weight: 600; color: var(--paid); }
+.pin-input { letter-spacing: .4em; font-family: var(--mono); }
+
+/* ================= PIN lock screen ================= */
+body.locking .top { display: none; }
+body.locking main { padding: 0; max-width: none; }
+.lock { min-height: 100vh; display: flex; align-items: flex-end; justify-content: center; padding-top: 120px; }
+.lock-card {
+  position: relative; width: 100%; max-width: 460px; background: var(--paper); color: var(--ink);
+  border-radius: 28px 28px 0 0; padding: 58px 28px 26px; text-align: center;
+}
+@media (min-height: 760px) and (min-width: 700px) {
+  .lock { align-items: center; padding: 60px 20px; }
+  .lock-card { border-radius: 28px; box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .55); }
+}
+.lock-avatar {
+  position: absolute; left: 50%; top: -42px; transform: translateX(-50%) rotate(-8deg);
+  width: 84px; height: 84px; border-radius: 50%; background: var(--paper); color: var(--stamp);
+  display: grid; place-items: center; font-weight: 900; font-size: 28px; letter-spacing: .02em;
+  box-shadow: inset 0 0 0 5px var(--stamp), inset 0 0 0 9px #fff, inset 0 0 0 11px var(--stamp), 0 10px 24px -8px rgba(0,0,0,.35);
+}
+.lock-card h1 { font-size: 24px; letter-spacing: -0.02em; margin: 0 0 4px; line-height: 1.2; }
+.lock-sub { margin: 0 0 22px; color: var(--muted); font-size: 15px; }
+.pin-boxes { display: flex; gap: 12px; justify-content: center; }
+.pin-boxes span { width: 46px; height: 52px; border-radius: 12px; background: var(--desk); position: relative; transition: background .12s; }
+.pin-boxes span:first-child { box-shadow: inset 0 0 0 2px var(--biro); }
+.pin-boxes span.on { background: var(--biro-soft); box-shadow: none; }
+.pin-boxes span.on::after { content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; border-radius: 50%; background: var(--indigo); }
+.pin-msg { min-height: 22px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--stamp); }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 18px; max-width: 300px; margin: 0 auto 18px; }
+.key {
+  height: 62px; border: 0; border-radius: 16px; background: transparent; color: var(--ink);
+  font: 600 26px/1 var(--ui); cursor: pointer; transition: background .1s;
+}
+.key:hover { background: var(--desk); }
+.key:active { background: var(--biro-soft); }
+.key-back { font-size: 22px; color: var(--muted); }
+.lock-card .linkish { font-size: 14px; }
+.lock-card.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+
+/* ================= Intro (under 1 second, once per visit) ================= */
+#intro {
+  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; gap: 14px;
+  background: var(--indigo) var(--adire) center top / 160px; color: #fff; pointer-events: none;
+  animation: intro-out .25s ease .8s forwards;
+}
+.intro-stamp { width: 64px; height: 64px; color: var(--stamp-light); animation: stamp-in .45s cubic-bezier(.2, 1.6, .4, 1) .05s both; }
+@keyframes stamp-in { 0% { transform: scale(2.4) rotate(0); opacity: 0; } 60% { transform: scale(.92) rotate(-14deg); opacity: 1; } 100% { transform: scale(1) rotate(-12deg); } }
+.intro-word { font-weight: 800; font-size: 34px; letter-spacing: -0.02em; animation: word-in .3s ease .3s both; }
+.intro-word i { font-style: normal; color: var(--stamp-light); }
+@keyframes intro-out { to { opacity: 0; visibility: hidden; } }
+@keyframes word-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.nointro #intro { display: none; }
+@media (prefers-reduced-motion: reduce) { #intro { display: none; } }
+
+/* Customer page band */
+.pay .band { padding-bottom: 70px; text-align: center; }
+.pay .band .from { color: var(--on-dark-muted); margin: 0; padding-top: 18px; }
+.pay .band .from strong { color: #fff !important; }
+.pay-mark { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 18px; color: #fff; text-decoration: none; }
+.pay-mark svg { width: 24px; height: 24px; color: var(--stamp-light); transform: rotate(-12deg); }
+.pay-mark i { font-style: normal; color: var(--stamp-light); }
+.pay .slip.lift { margin-top: -52px; }
+@media (max-width: 520px) { .mark-stamp { width: 26px; height: 26px; } .bar { height: 64px; } .band { background-position: center -64px; } }
+/* keep long payment links from stretching the layout on phones */
+.detail > *, .builder > * { min-width: 0; }
+.linkbox code { min-width: 0; }
+.acts > * { min-width: 0; }

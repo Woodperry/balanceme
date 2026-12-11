@@ -4,13 +4,29 @@
   const app = document.getElementById('app');
   const nav = document.getElementById('nav');
 
-  let profile = store.get('profile', null);
-  let invoices = store.get('invoices', []);
+  // If a PIN is set, everything lives encrypted in the "vault" until unlocked.
+  let key = null, salt = null;
+  let locked = !!store.get('vault', null);
+  let profile = locked ? null : store.get('profile', null);
+  let invoices = locked ? [] : store.get('invoices', []);
+  let counter = locked ? 0 : (store.get('counter', 0) || 0);
   let filter = 'all';
 
   const cur = () => profile?.currency || 'NGN';
   const naira = (n, inv) => money(n, (inv?.biz?.currency) || cur());
-  const save = () => store.set('invoices', invoices);
+  async function persist() {
+    if (key) {
+      store.set('vault', await BM.seal(key, salt, { profile, invoices, counter }));
+      ['profile', 'invoices', 'counter'].forEach(store.del);
+    } else {
+      store.set('profile', profile); store.set('invoices', invoices); store.set('counter', counter);
+    }
+  }
+  const save = () => { persist(); };
+  function wipeAll() {
+    ['profile', 'invoices', 'counter', 'vault', 'lockname', 'lockuntil'].forEach(store.del);
+    key = null; salt = null; locked = false; profile = null; invoices = []; counter = 0;
+  }
   const find = (id) => invoices.find((i) => i.id === id);
   const go = (h) => { location.hash = h; };
 
@@ -19,8 +35,7 @@
     return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase() || 'BM';
   }
   function nextNumber() {
-    const n = (store.get('counter', 0) || 0) + 1;
-    store.set('counter', n);
+    counter += 1; const n = counter;
     return `${prefix()}-${String(n).padStart(4, '0')}`;
   }
 
@@ -28,6 +43,8 @@
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
     const [view, id] = h.split('/');
+    document.body.classList.remove('dark', 'locking');
+    if (locked) return renderLock();
     if (!profile && view !== 'setup') return renderWelcome();
     if (view === 'setup') return renderSetup();
     if (view === 'new') return renderNew();
@@ -38,12 +55,116 @@
 
   function setNav(html) { nav.innerHTML = html; }
   function shopNav() {
-    setNav(profile ? `<span class="shopname">${esc(profile.name)}</span><a class="btn btn-ghost btn-sm" href="#/setup">Shop details</a>` : '');
+    setNav(profile ? `<span class="shopname">${esc(profile.name)}</span><a class="btn btn-ghost btn-sm" href="#/setup">Shop details</a>${key ? '<button class="btn btn-ghost btn-sm" id="lockBtn">Lock</button>' : ''}` : '');
+    queueMicrotask(bandify);
   }
+  nav.addEventListener('click', (e) => { if (e.target.id === 'lockBtn') lockNow(); });
+
+  // Moves the page heading onto the indigo adire band; panels right after it overlap the band's edge.
+  function bandify() {
+    const head = app.querySelector(':scope > .page-head');
+    if (!head) return;
+    const band = document.createElement('div'); band.className = 'band';
+    const back = app.querySelector(':scope > .back');
+    if (back) band.appendChild(back);
+    band.appendChild(head);
+    app.prepend(band);
+    const next = band.nextElementSibling;
+    if (next && next.matches('.ledger, .builder, #setupForm, .list')) next.classList.add('lift');
+  }
+
+  // ---------- PIN lock ----------
+  function lockNow() {
+    if (!key) return;
+    key = null; salt = null; profile = null; invoices = []; counter = 0; locked = true;
+    renderLock();
+  }
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (key && Date.now() - hiddenAt > 3 * 60 * 1000) lockNow(); // auto-lock after 3 minutes away
+  });
+
+  let pinEntry = '';
+  function renderLock() {
+    document.body.classList.add('dark', 'locking');
+    setNav('');
+    pinEntry = '';
+    const name = store.get('lockname', '');
+    const h = new Date().getHours();
+    const greet = h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
+    const initials = (name || 'BM').replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    for (let i = digits.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [digits[i], digits[j]] = [digits[j], digits[i]]; }
+    const key9 = digits.slice(0, 9).map((d) => `<button type="button" class="key" data-d="${d}">${d}</button>`).join('');
+    app.innerHTML = `
+      <section class="lock">
+        <div class="lock-card">
+          <div class="lock-avatar" aria-hidden="true">${esc(initials)}</div>
+          <h1>${greet}${name ? `, ${esc(name)}` : ''}.</h1>
+          <p class="lock-sub">Enter your PIN to open your invoices.</p>
+          <div class="pin-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <p class="pin-msg" id="pinMsg" role="alert"></p>
+          <div class="keypad" role="group" aria-label="PIN keypad">
+            ${key9}<span></span><button type="button" class="key" data-d="${digits[9]}">${digits[9]}</button><button type="button" class="key key-back" data-back aria-label="Delete">⌫</button>
+          </div>
+          <button type="button" class="linkish" id="forgot">Forgot PIN?</button>
+        </div>
+      </section>`;
+    app.querySelector('.keypad').addEventListener('click', (e) => {
+      const b = e.target.closest('.key'); if (!b) return;
+      if (b.hasAttribute('data-back')) pinBack(); else pinDigit(b.dataset.d);
+    });
+    const f = document.getElementById('forgot');
+    f.onclick = () => {
+      if (f.dataset.armed) { wipeAll(); toast('Everything cleared. Set up your shop again.'); go('#/welcome'); route(); }
+      else { f.dataset.armed = '1'; f.textContent = 'This deletes all invoices on this device. Tap again to continue.'; f.classList.add('danger'); }
+    };
+    showLockWait();
+  }
+  function paintPin() {
+    app.querySelectorAll('.pin-boxes span').forEach((b, i) => b.classList.toggle('on', i < pinEntry.length));
+  }
+  function lockWaitLeft() { return Math.max(0, (store.get('lockuntil', 0) || 0) - Date.now()); }
+  function showLockWait() {
+    const left = lockWaitLeft(); const msg = document.getElementById('pinMsg');
+    if (!msg) return;
+    if (left) { msg.textContent = `Too many wrong tries. Try again in ${Math.ceil(left / 1000)}s.`; setTimeout(showLockWait, 1000); }
+    else if (msg.textContent.startsWith('Too many')) msg.textContent = '';
+  }
+  function pinBack() { pinEntry = pinEntry.slice(0, -1); paintPin(); }
+  async function pinDigit(d) {
+    if (lockWaitLeft() || pinEntry.length >= 4) return;
+    pinEntry += d; paintPin();
+    if (pinEntry.length < 4) return;
+    const vault = store.get('vault', null);
+    const msg = document.getElementById('pinMsg');
+    msg.textContent = 'Opening…';
+    try {
+      const k = await BM.deriveKey(pinEntry, vault.salt);
+      const data = await BM.unseal(k, vault);
+      key = k; salt = vault.salt; profile = data.profile; invoices = data.invoices || []; counter = data.counter || 0;
+      locked = false; store.set('pinfails', 0);
+      document.body.classList.remove('dark', 'locking');
+      route();
+    } catch {
+      const fails = (store.get('pinfails', 0) || 0) + 1; store.set('pinfails', fails);
+      pinEntry = ''; paintPin();
+      const card = app.querySelector('.lock-card'); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+      if (fails % 5 === 0) { store.set('lockuntil', Date.now() + 30000); showLockWait(); }
+      else msg.textContent = 'Wrong PIN. Try again.';
+    }
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!locked || !document.body.classList.contains('locking')) return;
+    if (/^\d$/.test(e.key)) pinDigit(e.key);
+    else if (e.key === 'Backspace') pinBack();
+  });
 
   // ---------- Welcome ----------
   function renderWelcome() {
     setNav('');
+    document.body.classList.add('dark');
     const sample = {
       number: 'TB-0012', customer: 'Funmi A.', status: 'pending',
       items: [{ desc: 'Duvet set (king)', qty: 1, price: 38000 }, { desc: 'Pillowcases', qty: 2, price: 4500 }],
@@ -73,8 +194,7 @@
 
   function loadDemo() {
     profile = { name: "Tola's Bedding", country: 'NG', currency: 'NGN', ig: 'tolasbedding', wa: '08034567812', waCountry: 'NG', waDial: '234', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures', payLink: '' };
-    store.set('profile', profile);
-    store.set('counter', 0);
+    counter = 0;
     const t = today();
     const mk = (customer, phone, items, delivery, createdAgo, dueIn, paidAgo, reminders = 0) => {
       const created = addDays(t, -createdAgo);
@@ -93,7 +213,7 @@
       mk('Kunle A.', '08055556666', [{ desc: 'Mattress protector', qty: 1, price: 12000 }], 2000, 0, 2, null),
     ].reverse();
     invoices.forEach((i) => { i.biz = { ...profile }; });
-    save();
+    persist();
     toast('Sample shop loaded');
     go('#/');
     route();
@@ -134,6 +254,16 @@
           <div class="field"><label for="acctName">Account name</label><input class="input" id="acctName" required value="${esc(p.acctName || '')}" placeholder="As it shows in your bank app"></div>
           <div class="field"><label for="payLink">Card payment link <span class="hint">(optional)</span></label><input class="input" id="payLink" type="url" value="${esc(p.payLink || '')}" placeholder="e.g. your Paystack, Flutterwave, Stripe or PayPal page"><span class="hint">Adds a “Pay with card” button for customers who prefer it.</span></div>
         </fieldset>
+        <fieldset><legend>PIN lock</legend>
+          ${key ? `<p class="pin-on">PIN lock is on. Your invoices are encrypted on this device.</p>
+          <div class="group"><button type="button" class="btn btn-ghost btn-sm" id="chgPin">Change PIN</button><button type="button" class="btn btn-ghost btn-sm" id="offPin">Turn off PIN</button></div>`
+          : `<label class="check"><input type="checkbox" id="usePin"> Lock BalanceMe with a 4-digit PIN</label>
+          <p class="hint" style="margin:4px 0 0 28px">Encrypts your invoices on this device. Customers never need it.</p>`}
+          <div class="row2" id="pinFields" hidden style="margin-top:14px">
+            <div class="field"><label for="pin1">${key ? 'New PIN' : 'Choose a PIN'}</label><input class="input pin-input" id="pin1" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="4 digits"></div>
+            <div class="field"><label for="pin2">Type it again</label><input class="input pin-input" id="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="4 digits"></div>
+          </div>
+        </fieldset>
         <datalist id="banks-list"></datalist>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-primary" type="submit">${profile ? 'Save shop details' : 'Save and continue'}</button>
@@ -173,14 +303,25 @@
       const c = BM.country($('country').value);
       $('currency').value = c[3]; $('waCountry').value = c[0]; applyCountry();
     };
+    if ($('usePin')) $('usePin').onchange = () => { $('pinFields').hidden = !$('usePin').checked; if ($('usePin').checked) $('pin1').focus(); };
+    if ($('chgPin')) $('chgPin').onclick = () => { $('pinFields').hidden = false; $('pin1').focus(); };
+    if ($('offPin')) {
+      $('offPin').onclick = async (e) => {
+        const b = e.currentTarget;
+        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to turn off'; return; }
+        key = null; salt = null; store.del('vault'); store.del('lockname'); await persist();
+        toast('PIN lock turned off'); renderSetup();
+      };
+    }
     $('acct').addEventListener('input', suggest);
     $('bank').addEventListener('input', suggest);
     applyCountry();
 
     const f = $('setupForm');
-    f.onsubmit = (e) => {
+    f.onsubmit = async (e) => {
       e.preventDefault();
       const v = (id) => $(id).value.trim();
+      const wantPin = !$('pinFields').hidden;
       const data = {
         name: v('name'), country: v('country'), currency: v('currency'), ig: v('ig').replace(/^@/, ''),
         wa: v('wa'), waCountry: v('waCountry'), waDial: dialOf(v('waCountry')),
@@ -196,10 +337,15 @@
       if (!data.bank) bad('bank', 'Add your bank or provider.');
       if (!data.acctName) bad('acctName', 'Add the account name.');
       if (data.payLink && !/^https?:\/\//i.test(data.payLink)) bad('payLink', 'The card payment link should start with https://');
+      if (wantPin && !/^\d{4}$/.test(v('pin1'))) bad('pin1', 'Your PIN must be 4 digits.');
+      else if (wantPin && v('pin1') !== v('pin2')) bad('pin2', 'The two PINs don’t match.');
       const err = $('err');
       if (errs.length) { err.hidden = false; err.textContent = errs.join(' '); f.querySelector('.err')?.focus(); return; }
       const first = !profile;
-      profile = data; store.set('profile', profile);
+      profile = data;
+      if (wantPin) { salt = BM.newSalt(); key = await BM.deriveKey(v('pin1'), salt); }
+      if (key) store.set('lockname', profile.name);
+      await persist();
       toast(first ? 'Shop saved. Create your first invoice.' : 'Shop details saved');
       go(first ? '#/new' : '#/');
     };
@@ -207,8 +353,7 @@
     if (reset) {
       reset.onclick = () => {
         if (reset.dataset.armed) {
-          ['profile', 'invoices', 'counter'].forEach(store.del);
-          profile = null; invoices = []; toast('Everything cleared'); go('#/welcome'); route();
+          wipeAll(); toast('Everything cleared'); go('#/welcome'); route();
         } else { reset.dataset.armed = '1'; reset.textContent = 'Tap again to clear everything'; }
       };
     }
@@ -266,7 +411,7 @@
       number: '', customer: '', customerPhone: '', items: [{ desc: '', qty: 1, price: '' }],
       delivery: '', due: addDays(today(), 2), note: '', status: 'pending', biz: { ...profile },
     };
-    draft.number = `${prefix()}-${String((store.get('counter', 0) || 0) + 1).padStart(4, '0')}`;
+    draft.number = `${prefix()}-${String(counter + 1).padStart(4, '0')}`;
 
     app.innerHTML = `
       <div class="page-head"><div><h1>New invoice</h1><p>Your customer sees exactly what’s in the preview.</p></div></div>

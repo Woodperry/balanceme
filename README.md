@@ -29,6 +29,8 @@ No record, no receipt. Money gets lost in the chats.
 - **Works in any country.** Pick your country and currency (36 countries and 27 currencies, from ₦ and GH₵ to KSh, £, € and $). Account details can be a local account number, an IBAN or a mobile money number.
 - **Country codes for WhatsApp.** The seller's and the customer's numbers each have a country code picker, so WhatsApp links work across borders, e.g. a London seller and a Lagos customer.
 - **Bank suggestions from the account number (Nigeria).** Type a 10-digit account number and BalanceMe suggests which banks it could belong to. It runs the CBN NUBAN check-digit algorithm against each bank's code, entirely in the browser with no API keys. It also recognises phone-number accounts used by Opay, PalmPay, Moniepoint and Kuda.
+- **PIN lock with real encryption.** Sellers can lock the dashboard with a 4-digit PIN. The invoices are then encrypted on the device (AES-256-GCM with a key derived from the PIN through PBKDF2-SHA-256, 310,000 iterations), so customer names and amounts can't be read from storage without the PIN. Other details: a greeting by shop name, a shuffled keypad so onlookers can't learn the PIN from finger positions, auto-lock after 3 minutes away, a 30-second wait after 5 wrong tries, and "Forgot PIN?" to start fresh. Customers never need a PIN.
+- **Its own look.** An indigo theme inspired by adire, the Yoruba resist-dyed cloth, with a rubber-stamp logo and a short stamp intro that lasts under a second and plays once per visit.
 - **Stamped receipts.** Tap "Mark as paid" and a PAID stamp lands on the slip. Send the receipt link on WhatsApp or save it as an image.
 
 ## How it works
@@ -58,7 +60,7 @@ Open `index.html` in a browser, or serve the folder with any static server.
 - **Fonts:** [Schibsted Grotesk](https://fonts.google.com/specimen/Schibsted+Grotesk) and [Courier Prime](https://fonts.google.com/specimen/Courier+Prime) via Google Fonts (SIL Open Font License)
 - **WhatsApp click-to-chat:** public `wa.me` links. No WhatsApp API keys are used.
 - **NUBAN algorithm:** Central Bank of Nigeria's Nigeria Uniform Bank Account Number standard
-- **Browser APIs:** Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
+- **Browser APIs:** Web Crypto API (PBKDF2, AES-GCM), Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
 - **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
 - **Hosting:** GitHub Pages
 

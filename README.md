@@ -4,6 +4,8 @@
 
 Built for **Zura Hack: Beta Edition**, Fintech & Payments track.
 
+**Live app:** https://woodperry.github.io/balanceme/
+
 ## The problem
 
 In Nigeria, a huge share of small businesses sell through Instagram DMs and WhatsApp. A typical sale looks like this:
@@ -53,7 +55,7 @@ Open `index.html` in a browser, or serve the folder with any static server.
 - **WhatsApp click-to-chat:** public `wa.me` links. No WhatsApp API keys are used.
 - **Browser APIs:** Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
 - **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
-- **Hosting:** Netlify
+- **Hosting:** GitHub Pages
 
 No other libraries or frameworks are used.
 

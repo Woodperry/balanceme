@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your invoice — BalanceMe</title>
+  <meta name="description" content="View your invoice and pay by bank transfer.">
+  <meta name="theme-color" content="#E6EAF2">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2318213F'/%3E%3Ctext x='32' y='45' font-family='Arial' font-weight='900' font-size='36' fill='%23fff' text-anchor='middle'%3E%E2%82%A6%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="pay" id="pay"></main>
+  <script src="common.js"></script>
+  <script>
+  (() => {
+    const { esc, naira, total, fmtDate, waLink, decode, unpack, copy, toast, slipHTML, downloadSlip } = BM;
+    const root = document.getElementById('pay');
+    let inv;
+    try { inv = unpack(decode(location.hash.slice(1))); } catch { inv = null; }
+    if (!inv || !inv.number) {
+      root.innerHTML = `<div class="bad"><h1 style="font-size:26px;margin:0 0 8px">This invoice link is incomplete</h1>
+        <p style="color:var(--muted);margin:0">Part of the link may have been cut off. Ask the seller to send it again.</p></div>
+        <p class="powered">Made with <a href="./">BalanceMe</a></p>`;
+      return;
+    }
+    const b = inv.biz, paid = inv.status === 'paid', amt = naira(total(inv));
+    document.title = `${paid ? 'Receipt' : 'Invoice'} ${inv.number} from ${b.name}`;
+    const sentMsg = `Hi ${b.name}, I’ve sent ${amt} for invoice ${inv.number} (${inv.customer}). Please confirm. Thank you!`;
+
+    root.innerHTML = `
+      <p class="from">${paid ? 'Your receipt from' : 'Invoice from'} <strong style="color:var(--ink)">${esc(b.name)}</strong></p>
+      ${slipHTML(inv)}
+      ${paid ? `
+      <div class="paybox">
+        <h2>Payment received. Thank you!</h2>
+        <button class="btn btn-ghost btn-block" id="img">Save receipt as image</button>
+      </div>` : `
+      <div class="paybox">
+        <h2>Pay by bank transfer</h2>
+        <div>
+          <div class="copyrow"><div><span>Amount</span><strong>${amt}</strong></div><button class="btn btn-ghost btn-sm" data-copy="${Math.round(total(inv))}" data-what="Amount">Copy</button></div>
+          <div class="copyrow"><div><span>Account number · ${esc(b.bank)}</span><strong>${esc(b.acct)}</strong></div><button class="btn btn-ghost btn-sm" data-copy="${esc(b.acct)}" data-what="Account number">Copy</button></div>
+          <div class="copyrow"><div><span>Account name</span><strong style="font-family:var(--ui);font-size:16px">${esc(b.acctName)}</strong></div></div>
+        </div>
+        <a class="btn btn-wa btn-block" id="sent" target="_blank" rel="noopener" href="${esc(waLink(b.wa, sentMsg))}">I’ve sent the money</a>
+        <p class="sent-note">This opens WhatsApp with a message to the seller. They’ll confirm and send your receipt.</p>
+        ${b.payLink ? `<a class="btn btn-ghost btn-block" href="${esc(b.payLink)}" target="_blank" rel="noopener">Pay with card instead</a>` : ''}
+        <button class="btn btn-ghost btn-block" id="img">Save invoice as image</button>
+      </div>`}
+      <p class="powered">Invoices by <a href="./">BalanceMe</a></p>`;
+
+    root.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.onclick = async () => toast((await copy(btn.dataset.copy)) ? `${btn.dataset.what} copied` : 'Copy failed. Press and hold to copy.');
+    });
+    document.getElementById('img').onclick = () => { downloadSlip(inv); toast('Image saved'); };
+  })();
+  </script>
+</body>
+</html>

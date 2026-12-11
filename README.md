@@ -1,0 +1,65 @@
+# BalanceMe
+
+**Invoices for Instagram and WhatsApp sellers.** Send a clean invoice in one message, see who has paid and who hasn't, send a reminder in one tap, and send a stamped receipt when the money lands.
+
+Built for **Zura Hack: Beta Edition**, Fintech & Payments track.
+
+## The problem
+
+In Nigeria, a huge share of small businesses sell through Instagram DMs and WhatsApp. A typical sale looks like this:
+
+1. The customer asks "how much?"
+2. The seller types the price, the delivery fee and the account number by hand, in the chat.
+3. The customer says they'll pay later.
+4. The seller scrolls back through dozens of chats to remember who paid, who didn't, and how much.
+5. "Have you sent it?" … "Please check again" … "I've sent it o".
+
+No record, no receipt. Money gets lost in the chats.
+
+## What BalanceMe does
+
+- **Invoice in seconds.** Type the customer's name and what they bought. A live paper-slip preview shows exactly what the customer will see.
+- **One link, sent where the customer already is.** Send it on WhatsApp in one tap, copy a ready-made message for an Instagram DM, or save the invoice as an image for WhatsApp status or Instagram stories.
+- **An easy way to pay.** The customer's page shows the amount, account number and account name with copy buttons, plus an optional "Pay with card" link (Paystack or Flutterwave).
+- **"I've sent the money" button.** The customer taps it and WhatsApp opens with a message to the seller that names the invoice number and amount.
+- **Who owes you.** The dashboard shows the total owed to you, the amount collected this month and anything overdue, with filters for Unpaid, Overdue and Paid.
+- **One-tap reminders.** A polite WhatsApp reminder with the payment link. The app counts how many reminders you've sent.
+- **Stamped receipts.** Tap "Mark as paid" and a PAID stamp lands on the slip. Send the receipt link on WhatsApp or save it as an image.
+
+## How it works
+
+- Plain HTML, CSS and JavaScript. There's no build step, no server and no database.
+- **The whole invoice is stored in the link** (base64url-encoded JSON after the `#`). Anyone with the link can view the invoice without an account. Because the data sits in the URL fragment, it never reaches the server.
+- The seller's shop details and invoices are saved in their own browser's `localStorage`.
+- WhatsApp handoff uses public `wa.me` click-to-chat links. Nigerian numbers starting with `0` are converted to `234…` automatically.
+- Invoice and receipt images (1080×1350, Instagram portrait size) are drawn with the HTML Canvas API. On phones they open the native share sheet.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` + `app.js` | Seller app: welcome, shop setup, dashboard, new invoice, invoice detail |
+| `pay.html` | Customer payment and receipt page |
+| `common.js` | Shared helpers: money format, link encoding, WhatsApp links, the slip and image export |
+| `styles.css` | Styles |
+
+## Run it locally
+
+Open `index.html` in a browser, or serve the folder with any static server.
+
+## Credits
+
+- **Fonts:** [Schibsted Grotesk](https://fonts.google.com/specimen/Schibsted+Grotesk) and [Courier Prime](https://fonts.google.com/specimen/Courier+Prime) via Google Fonts (SIL Open Font License)
+- **WhatsApp click-to-chat:** public `wa.me` links. No WhatsApp API keys are used.
+- **Browser APIs:** Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
+- **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
+- **Hosting:** Netlify
+
+No other libraries or frameworks are used.
+
+## What's next
+
+- Accounts and sync across devices
+- Automatic payment confirmation through bank transfer webhooks (e.g. Paystack dedicated virtual accounts), so "Mark as paid" happens by itself
+- Instalment plans for larger orders
+- Product catalogue to speed up invoice creation

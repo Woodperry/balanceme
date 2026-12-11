@@ -337,9 +337,54 @@ const BM = (() => {
   const toB64 = (u8) => { let b = ''; u8.forEach((x) => { b += String.fromCharCode(x); }); return btoa(b); };
   const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const newSalt = () => toB64(crypto.getRandomValues(new Uint8Array(16)));
-  async function deriveKey(pin, salt) {
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: fromB64(salt), iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  // PIN → 256 raw key bits (same result as deriving an AES key directly, so older vaults still open).
+  async function deriveBits(pin, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromB64(salt), iterations: 310000, hash: 'SHA-256' }, base, 256));
+  }
+  const keyFromBits = (bits) => crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  async function deriveKey(pin, salt) { return keyFromBits(await deriveBits(pin, salt)); }
+
+  // ---- Fingerprint / Face ID: a passkey with the WebAuthn "PRF" extension ----
+  // The passkey returns a secret only after the phone checks your fingerprint or face.
+  // That secret encrypts the PIN-derived key, so biometrics really unlock the data (no key sits in storage).
+  async function bioAvailable() {
+    try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; }
+  }
+  const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
+  async function prfKey(secret) {
+    const base = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('balanceme-bio'), info: new Uint8Array() }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function bioGetSecret(credId, prfSalt) {
+    const cred = await navigator.credentials.get({ publicKey: {
+      challenge: rand(32), allowCredentials: [{ type: 'public-key', id: fromB64(credId) }], userVerification: 'required', timeout: 60000,
+      extensions: { prf: { eval: { first: fromB64(prfSalt) } } },
+    } });
+    const out = cred && cred.getClientExtensionResults().prf?.results?.first;
+    if (!out) throw new Error('no-prf');
+    return new Uint8Array(out);
+  }
+  async function bioEnroll(name, keyBits) {
+    const prfSalt = toB64(rand(32));
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: rand(32), rp: { name: 'BalanceMe' }, user: { id: rand(16), name: name || 'BalanceMe shop', displayName: name || 'BalanceMe shop' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      timeout: 60000, extensions: { prf: { eval: { first: fromB64(prfSalt) } } },
+    } });
+    const ext = cred.getClientExtensionResults().prf || {};
+    if (ext.enabled === false) throw new Error('no-prf');
+    const credId = toB64(new Uint8Array(cred.rawId));
+    const secret = ext.results?.first ? new Uint8Array(ext.results.first) : await bioGetSecret(credId, prfSalt);
+    const iv = rand(12);
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await prfKey(secret), keyBits);
+    return { credId, prfSalt, iv: toB64(iv), ct: toB64(new Uint8Array(ct)) };
+  }
+  async function bioUnlock(bio) {
+    const secret = await bioGetSecret(bio.credId, bio.prfSalt);
+    const bits = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(bio.iv) }, await prfKey(secret), fromB64(bio.ct));
+    return keyFromBits(new Uint8Array(bits));
   }
   async function seal(key, salt, obj) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -351,5 +396,5 @@ const BM = (() => {
     return JSON.parse(new TextDecoder().decode(pt));
   }
 
-  return { shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
+  return { deriveBits, bioAvailable, bioEnroll, bioUnlock, shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
 })();

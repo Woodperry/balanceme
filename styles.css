@@ -494,3 +494,10 @@ body.locking main { padding: 0; max-width: none; }
 }
 .inv-who .owes { display: inline-block; margin-top: 6px; }
 .inv-who > span:not(.status) { display: block; } .inv-who .owes { display: table; }
+/* Fingerprint / Face ID */
+.btn-bio { width: 100%; max-width: 300px; margin: 4px auto 0; background: var(--indigo); color: #fff; padding: 14px 18px; border-radius: 14px; }
+.btn-bio:hover { background: var(--indigo-2); }
+.btn-bio svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.or { margin: 10px 0 14px; font-size: 13px; color: var(--muted); }
+.bio-box { margin: 6px 0 22px; }
+.bio-box .partform { background: var(--desk); }

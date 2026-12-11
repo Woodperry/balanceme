@@ -34,7 +34,8 @@ No record, no receipt. Money gets lost in the chats.
 - **Customers.** Built automatically from invoices. Each customer shows total spent, what they owe and their order history, with buttons for "New invoice for them" (pre-filled) and "Chat on WhatsApp".
 - **Insights.** Money collected each week (last 8 weeks, with hover details), money collected in the last 30 days, average time to get paid, repeat-customer rate, top customers and best sellers.
 - **Shop picture.** Upload a logo or photo. It's cropped and shrunk in the browser, then shown in the header, on invoices and on receipt images, and on the PIN lock screen.
-- **PIN lock with real encryption.** Sellers can lock the dashboard with a 4-digit PIN. The invoices are then encrypted on the device (AES-256-GCM with a key derived from the PIN through PBKDF2-SHA-256, 310,000 iterations), so customer names and amounts can't be read from storage without the PIN. Other details: a greeting by shop name, a shuffled keypad so onlookers can't learn the PIN from finger positions, auto-lock after 3 minutes away, a 30-second wait after 5 wrong tries, and "Forgot PIN?" to start fresh. Customers never need a PIN.
+- **PIN lock with real encryption.** Sellers can lock the dashboard with a 4-digit PIN. The invoices are then encrypted on the device (AES-256-GCM with a key derived from the PIN through PBKDF2-SHA-256, 310,000 iterations), so customer names and amounts can't be read from storage without the PIN. Other details: a greeting by shop name, a shuffled keypad so onlookers can't learn the PIN from finger positions, a choice of auto-lock timing (as soon as you leave the app, or after 1, 5 or 15 minutes away or idle), a 30-second wait after 5 wrong tries, and "Forgot PIN?" to start fresh. Customers never need a PIN.
+- **Fingerprint / Face ID unlock.** An optional passkey uses the WebAuthn PRF extension. After the phone checks your fingerprint or face, the passkey releases a secret that decrypts the PIN-derived key. So biometrics genuinely unlock the encrypted data, and no key is ever stored in plain form. The PIN remains the backup, and changing the PIN switches biometrics off until you turn them on again.
 - **Its own look.** An indigo theme inspired by adire, the Yoruba resist-dyed cloth, with a rubber-stamp logo and a short stamp intro that lasts under a second and plays once per visit.
 - **Stamped receipts.** Tap "Mark as paid" and a PAID stamp lands on the slip. Send the receipt link on WhatsApp or save it as an image.
 
@@ -65,7 +66,7 @@ Open `index.html` in a browser, or serve the folder with any static server.
 - **Fonts:** [Schibsted Grotesk](https://fonts.google.com/specimen/Schibsted+Grotesk) and [Courier Prime](https://fonts.google.com/specimen/Courier+Prime) via Google Fonts (SIL Open Font License)
 - **WhatsApp click-to-chat:** public `wa.me` links. No WhatsApp API keys are used.
 - **NUBAN algorithm:** Central Bank of Nigeria's Nigeria Uniform Bank Account Number standard
-- **Browser APIs:** Web Crypto API (PBKDF2, AES-GCM), Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
+- **Browser APIs:** Web Crypto API (PBKDF2, HKDF, AES-GCM), WebAuthn passkeys with the PRF extension, Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
 - **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
 - **Hosting:** Vercel
 

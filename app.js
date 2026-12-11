@@ -26,7 +26,7 @@
   }
   const save = () => { persist(); };
   function wipeAll() {
-    ['profile', 'invoices', 'counter', 'products', 'vault', 'lockname', 'lockpic', 'lockuntil', 'pinfails'].forEach(store.del);
+    ['profile', 'invoices', 'counter', 'products', 'vault', 'lockname', 'lockpic', 'lockuntil', 'pinfails', 'bio', 'lockafter'].forEach(store.del);
     key = null; salt = null; locked = false; profile = null; invoices = []; counter = 0; products = [];
   }
   const find = (id) => invoices.find((i) => i.id === id);
@@ -106,11 +106,16 @@
     key = null; salt = null; profile = null; invoices = []; counter = 0; products = []; locked = true;
     renderLock();
   }
-  let hiddenAt = 0;
+  // Auto-lock: after leaving the app (switching apps/tabs) or sitting idle for the chosen time.
+  const lockAfter = () => { const v = store.get('lockafter', 60); return typeof v === 'number' ? v : 60; }; // seconds; 0 = immediately
+  let hiddenAt = 0, lastActive = Date.now();
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hiddenAt = Date.now();
-    else if (key && Date.now() - hiddenAt > 3 * 60 * 1000) lockNow(); // auto-lock after 3 minutes away
+    if (!key) return;
+    if (document.hidden) { hiddenAt = Date.now(); if (lockAfter() === 0) lockNow(); }
+    else if (Date.now() - hiddenAt > lockAfter() * 1000) lockNow();
   });
+  ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) => addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true }));
+  setInterval(() => { if (key && !document.hidden && Date.now() - lastActive > Math.max(lockAfter(), 60) * 1000) lockNow(); }, 10000);
 
   let pinEntry = '';
   function renderLock() {
@@ -130,7 +135,8 @@
         <div class="lock-card">
           <div class="lock-avatar" aria-hidden="true">${store.get('lockpic', '') ? `<img src="${esc(store.get('lockpic', ''))}" alt="">` : esc(initials)}</div>
           <h1>${greet}${name ? `, ${esc(name)}` : ''}.</h1>
-          <p class="lock-sub">Enter your PIN to open your invoices.</p>
+          <p class="lock-sub">${store.get('bio', null) ? 'Unlock to open your invoices.' : 'Enter your PIN to open your invoices.'}</p>
+          ${store.get('bio', null) ? `<button type="button" class="btn btn-bio" id="bioBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v3a8 8 0 0 1-1.2 4.2M8.5 8.8A4 4 0 0 1 16 11v1.5M16 16.5c-.3 1.4-.8 2.7-1.5 3.8M5.5 16.5A13 13 0 0 0 6 11a6 6 0 0 1 9.4-4.9M18.2 8.2A6 6 0 0 1 18 11c0 1.1-.1 2.2-.3 3.2M3.6 9.5A9 9 0 0 1 19.5 6"/></svg>Use fingerprint or Face ID</button><p class="or">or enter your PIN</p>` : ''}
           <div class="pin-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
           <p class="pin-msg" id="pinMsg" role="alert"></p>
           <div class="keypad" role="group" aria-label="PIN keypad">
@@ -143,12 +149,31 @@
       const b = e.target.closest('.key'); if (!b) return;
       if (b.hasAttribute('data-back')) pinBack(); else pinDigit(b.dataset.d);
     });
+    const bb = document.getElementById('bioBtn');
+    if (bb) bb.onclick = async () => {
+      const msg = document.getElementById('pinMsg');
+      msg.textContent = '';
+      try {
+        const k = await BM.bioUnlock(store.get('bio', null));
+        await openVault(k);
+      } catch (err) {
+        msg.textContent = err && err.name === 'NotAllowedError' ? 'Fingerprint or Face ID was cancelled. Try again or use your PIN.' : 'Couldn’t unlock with fingerprint or Face ID. Use your PIN.';
+      }
+    };
     const f = document.getElementById('forgot');
     f.onclick = () => {
       if (f.dataset.armed) { wipeAll(); toast('Everything cleared. Set up your shop again.'); go('#/welcome'); route(); }
       else { f.dataset.armed = '1'; f.textContent = 'This deletes all invoices on this device. Tap again to continue.'; f.classList.add('danger'); }
     };
     showLockWait();
+  }
+  async function openVault(k) {
+    const vault = store.get('vault', null);
+    const data = await BM.unseal(k, vault);
+    key = k; salt = vault.salt; profile = data.profile; invoices = data.invoices || []; counter = data.counter || 0; products = data.products || [];
+    locked = false; lastActive = Date.now();
+    document.body.classList.remove('dark', 'locking');
+    route();
   }
   function paintPin() {
     app.querySelectorAll('.pin-boxes span').forEach((b, i) => b.classList.toggle('on', i < pinEntry.length));
@@ -169,12 +194,8 @@
     const msg = document.getElementById('pinMsg');
     msg.textContent = 'Opening…';
     try {
-      const k = await BM.deriveKey(pinEntry, vault.salt);
-      const data = await BM.unseal(k, vault);
-      key = k; salt = vault.salt; profile = data.profile; invoices = data.invoices || []; counter = data.counter || 0; products = data.products || [];
-      locked = false; store.set('pinfails', 0);
-      document.body.classList.remove('dark', 'locking');
-      route();
+      await openVault(await BM.deriveKey(pinEntry, vault.salt));
+      store.set('pinfails', 0);
     } catch {
       const fails = (store.get('pinfails', 0) || 0) + 1; store.set('pinfails', fails);
       pinEntry = ''; paintPin();
@@ -315,9 +336,13 @@
           <div class="field"><label for="acctName">Account name</label><input class="input" id="acctName" required value="${esc(p.acctName || '')}" placeholder="As it shows in your bank app"></div>
           <div class="field"><label for="payLink">Card payment link <span class="hint">(optional)</span></label><input class="input" id="payLink" type="url" value="${esc(p.payLink || '')}" placeholder="e.g. your Paystack, Flutterwave, Stripe or PayPal page"><span class="hint">Adds a “Pay with card” button for customers who prefer it.</span></div>
         </fieldset>
-        <fieldset><legend>PIN lock</legend>
+        <fieldset><legend>Security</legend>
           ${key ? `<p class="pin-on">PIN lock is on. Your invoices are encrypted on this device.</p>
-          <div class="group"><button type="button" class="btn btn-ghost btn-sm" id="chgPin">Change PIN</button><button type="button" class="btn btn-ghost btn-sm" id="offPin">Turn off PIN</button></div>`
+          <div class="group"><button type="button" class="btn btn-ghost btn-sm" id="chgPin">Change PIN</button><button type="button" class="btn btn-ghost btn-sm" id="offPin">Turn off PIN</button></div>
+          <div class="field" style="margin-top:16px;max-width:300px"><label for="lockAfter">Lock automatically</label>
+            <select class="input" id="lockAfter">${[[0, 'As soon as I leave the app'], [60, 'After 1 minute'], [300, 'After 5 minutes'], [900, 'After 15 minutes']].map(([v, l]) => `<option value="${v}" ${lockAfter() === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+            <span class="hint">Also locks if the app sits untouched for this long (at least 1 minute).</span></div>
+          <div class="bio-box" id="bioBox"></div>`
           : `<label class="check"><input type="checkbox" id="usePin"> Lock BalanceMe with a 4-digit PIN</label>
           <p class="hint" style="margin:4px 0 0 28px">Encrypts your invoices on this device. Customers never need it.</p>`}
           <div class="row2" id="pinFields" hidden style="margin-top:14px">
@@ -382,10 +407,42 @@
       $('offPin').onclick = async (e) => {
         const b = e.currentTarget;
         if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to turn off'; return; }
-        key = null; salt = null; store.del('vault'); store.del('lockname'); await persist();
+        key = null; salt = null; ['vault', 'lockname', 'lockpic', 'bio'].forEach(store.del); await persist();
         toast('PIN lock turned off'); renderSetup();
       };
     }
+    if ($('lockAfter')) $('lockAfter').onchange = () => { store.set('lockafter', Number($('lockAfter').value)); toast('Auto-lock updated'); };
+    async function paintBio() {
+      const box = $('bioBox'); if (!box) return;
+      if (store.get('bio', null)) {
+        box.innerHTML = `<p class="pin-on" style="margin:0 0 8px">Fingerprint / Face ID unlock is on.</p><button type="button" class="btn btn-ghost btn-sm" id="bioOff">Turn off fingerprint / Face ID</button>`;
+        $('bioOff').onclick = () => { store.del('bio'); toast('Fingerprint / Face ID turned off'); paintBio(); };
+      } else if (await BM.bioAvailable()) {
+        box.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" id="bioOn">Use fingerprint or Face ID to unlock</button>
+          <div class="partform" id="bioConfirm" hidden><label for="bioPin">Confirm your PIN to turn it on</label>
+          <div class="partrow"><input class="input pin-input" id="bioPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="4 digits"><button type="button" class="btn btn-primary" id="bioGo">Continue</button></div>
+          <p class="hint">Your phone will ask for your fingerprint, face or screen lock next.</p></div>`;
+        $('bioOn').onclick = () => { $('bioConfirm').hidden = false; $('bioPin').focus(); };
+        $('bioGo').onclick = async () => {
+          const pin = $('bioPin').value.trim();
+          if (!/^\d{4}$/.test(pin)) { $('bioPin').classList.add('err'); return; }
+          try {
+            const bits = await BM.deriveBits(pin, salt);
+            await BM.unseal(await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['decrypt']), store.get('vault', null));
+            store.set('bio', await BM.bioEnroll(profile.name, bits));
+            toast('Fingerprint / Face ID is on'); paintBio();
+          } catch (err) {
+            const m = err && err.message === 'no-prf' ? 'This phone or browser can’t use fingerprint unlock with encryption yet. Your PIN still works.'
+              : err && err.name === 'NotAllowedError' ? 'Cancelled. Tap the button to try again.'
+              : err && err.name === 'OperationError' ? 'That PIN isn’t right.' : 'Couldn’t turn it on. Try again.';
+            toast(m);
+          }
+        };
+      } else {
+        box.innerHTML = '<p class="hint" style="margin:0">Fingerprint / Face ID unlock isn’t available in this browser. Your PIN still protects your invoices.</p>';
+      }
+    }
+    paintBio();
     $('acct').addEventListener('input', suggest);
     $('bank').addEventListener('input', suggest);
     applyCountry();
@@ -417,7 +474,7 @@
       if (errs.length) { err.hidden = false; err.textContent = errs.join(' '); f.querySelector('.err')?.focus(); return; }
       const first = !profile;
       profile = data;
-      if (wantPin) { salt = BM.newSalt(); key = await BM.deriveKey(v('pin1'), salt); }
+      if (wantPin) { salt = BM.newSalt(); key = await BM.deriveKey(v('pin1'), salt); if (store.get('bio', null)) { store.del('bio'); toast('PIN changed. Turn fingerprint / Face ID on again.'); } }
       if (key) store.set('lockname', profile.name);
       await persist();
       toast(first ? 'Shop saved. Create your first invoice.' : 'Shop details saved');

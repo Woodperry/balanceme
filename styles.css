@@ -91,7 +91,7 @@ fieldset { border: 0; padding: 0; margin: 0 0 8px; }
 legend { font-weight: 700; font-size: 17px; margin-bottom: 12px; padding: 0; }
 .prefix { position: relative; }
 .prefix span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.prefix .input { padding-left: 28px; }
+.prefix .input { padding-left: calc(18px + var(--pl, 1) * 0.6em); }
 
 /* items editor */
 .items { display: grid; gap: 10px; margin-bottom: 10px; }
@@ -250,3 +250,17 @@ legend { font-weight: 700; font-size: 17px; margin-bottom: 12px; padding: 0; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (max-width: 420px) { .shopname { display: none; } }
+
+/* phone number with country code */
+.phone { display: grid; grid-template-columns: 112px 1fr; gap: 8px; }
+.phone select { padding-right: 4px; }
+select.input { appearance: auto; cursor: pointer; }
+/* bank suggestions from the account number */
+.banks:empty { display: none; }
+.banks { margin: -6px 0 16px; padding: 12px 14px; background: var(--biro-soft); border-radius: 10px; }
+.banks p { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.banks .warnline { margin: 0; color: var(--warn); font-weight: 600; }
+.bank-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.bank-chip { border: 0; background: var(--paper); color: var(--ink); padding: 7px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: inset 0 0 0 1.5px var(--line); }
+.bank-chip:hover { box-shadow: inset 0 0 0 1.5px var(--biro); }
+.bank-chip[aria-pressed="true"] { background: var(--biro); color: #fff; box-shadow: none; }

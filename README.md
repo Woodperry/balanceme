@@ -26,6 +26,9 @@ No record, no receipt. Money gets lost in the chats.
 - **"I've sent the money" button.** The customer taps it and WhatsApp opens with a message to the seller that names the invoice number and amount.
 - **Who owes you.** The dashboard shows the total owed to you, the amount collected this month and anything overdue, with filters for Unpaid, Overdue and Paid.
 - **One-tap reminders.** A polite WhatsApp reminder with the payment link. The app counts how many reminders you've sent.
+- **Works in any country.** Pick your country and currency (36 countries and 27 currencies, from ₦ and GH₵ to KSh, £, € and $). Account details can be a local account number, an IBAN or a mobile money number.
+- **Country codes for WhatsApp.** The seller's and the customer's numbers each have a country code picker, so WhatsApp links work across borders, e.g. a London seller and a Lagos customer.
+- **Bank suggestions from the account number (Nigeria).** Type a 10-digit account number and BalanceMe suggests which banks it could belong to. It runs the CBN NUBAN check-digit algorithm against each bank's code, entirely in the browser with no API keys. It also recognises phone-number accounts used by Opay, PalmPay, Moniepoint and Kuda.
 - **Stamped receipts.** Tap "Mark as paid" and a PAID stamp lands on the slip. Send the receipt link on WhatsApp or save it as an image.
 
 ## How it works
@@ -33,7 +36,8 @@ No record, no receipt. Money gets lost in the chats.
 - Plain HTML, CSS and JavaScript. There's no build step, no server and no database.
 - **The whole invoice is stored in the link** (base64url-encoded JSON after the `#`). Anyone with the link can view the invoice without an account. Because the data sits in the URL fragment, it never reaches the server.
 - The seller's shop details and invoices are saved in their own browser's `localStorage`.
-- WhatsApp handoff uses public `wa.me` click-to-chat links. Nigerian numbers starting with `0` are converted to `234…` automatically.
+- WhatsApp handoff uses public `wa.me` click-to-chat links. Numbers are converted to international format using the chosen country code (e.g. `0803…` with +234 becomes `234803…`).
+- Bank suggestions use the CBN NUBAN check-digit algorithm (weights 3-7-3 over the bank code and account serial). They're suggestions only, and the seller confirms their bank.
 - Invoice and receipt images (1080×1350, Instagram portrait size) are drawn with the HTML Canvas API. On phones they open the native share sheet.
 
 ## Files
@@ -53,6 +57,7 @@ Open `index.html` in a browser, or serve the folder with any static server.
 
 - **Fonts:** [Schibsted Grotesk](https://fonts.google.com/specimen/Schibsted+Grotesk) and [Courier Prime](https://fonts.google.com/specimen/Courier+Prime) via Google Fonts (SIL Open Font License)
 - **WhatsApp click-to-chat:** public `wa.me` links. No WhatsApp API keys are used.
+- **NUBAN algorithm:** Central Bank of Nigeria's Nigeria Uniform Bank Account Number standard
 - **Browser APIs:** Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
 - **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
 - **Hosting:** GitHub Pages
@@ -62,6 +67,7 @@ No other libraries or frameworks are used.
 ## What's next
 
 - Accounts and sync across devices
+- Verified account-name lookup through a bank-verification API (e.g. Paystack Resolve Account) behind a small server
 - Automatic payment confirmation through bank transfer webhooks (e.g. Paystack dedicated virtual accounts), so "Mark as paid" happens by itself
 - Instalment plans for larger orders
 - Product catalogue to speed up invoice creation

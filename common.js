@@ -1,6 +1,64 @@
 /* BalanceMe — shared helpers used by the seller app (index.html) and the customer page (pay.html). */
 const BM = (() => {
-  const naira = (n) => '₦' + Math.round(Number(n) || 0).toLocaleString('en-NG');
+  // ---- Countries & currencies ----
+  // [ISO code, name, dialling code, default currency]
+  const COUNTRIES = [
+    ['NG', 'Nigeria', '234', 'NGN'], ['GH', 'Ghana', '233', 'GHS'], ['KE', 'Kenya', '254', 'KES'], ['ZA', 'South Africa', '27', 'ZAR'],
+    ['UG', 'Uganda', '256', 'UGX'], ['TZ', 'Tanzania', '255', 'TZS'], ['RW', 'Rwanda', '250', 'RWF'], ['CM', 'Cameroon', '237', 'XAF'],
+    ['CI', 'Côte d’Ivoire', '225', 'XOF'], ['SN', 'Senegal', '221', 'XOF'], ['BJ', 'Benin', '229', 'XOF'], ['TG', 'Togo', '228', 'XOF'],
+    ['SL', 'Sierra Leone', '232', 'SLE'], ['LR', 'Liberia', '231', 'LRD'], ['GM', 'Gambia', '220', 'GMD'], ['EG', 'Egypt', '20', 'EGP'],
+    ['ET', 'Ethiopia', '251', 'ETB'], ['ZM', 'Zambia', '260', 'ZMW'], ['ZW', 'Zimbabwe', '263', 'USD'], ['MA', 'Morocco', '212', 'MAD'],
+    ['US', 'United States', '1', 'USD'], ['CA', 'Canada', '1', 'CAD'], ['GB', 'United Kingdom', '44', 'GBP'], ['IE', 'Ireland', '353', 'EUR'],
+    ['DE', 'Germany', '49', 'EUR'], ['FR', 'France', '33', 'EUR'], ['NL', 'Netherlands', '31', 'EUR'], ['IT', 'Italy', '39', 'EUR'],
+    ['ES', 'Spain', '34', 'EUR'], ['AE', 'United Arab Emirates', '971', 'AED'], ['SA', 'Saudi Arabia', '966', 'SAR'], ['IN', 'India', '91', 'INR'],
+    ['PK', 'Pakistan', '92', 'PKR'], ['PH', 'Philippines', '63', 'PHP'], ['BR', 'Brazil', '55', 'BRL'], ['AU', 'Australia', '61', 'AUD'],
+  ];
+  const CURRENCIES = {
+    NGN: ['₦', 0], GHS: ['GH₵', 2], KES: ['KSh', 0], ZAR: ['R', 2], UGX: ['USh', 0], TZS: ['TSh', 0], RWF: ['FRw', 0],
+    XAF: ['FCFA ', 0], XOF: ['CFA ', 0], SLE: ['Le', 2], LRD: ['L$', 2], GMD: ['D', 2], EGP: ['E£', 2], ETB: ['Br', 2],
+    ZMW: ['K', 2], MAD: ['MAD ', 2], USD: ['$', 2], CAD: ['C$', 2], GBP: ['£', 2], EUR: ['€', 2], AED: ['AED ', 2],
+    SAR: ['SAR ', 2], INR: ['₹', 2], PKR: ['Rs', 0], PHP: ['₱', 2], BRL: ['R$', 2], AUD: ['A$', 2],
+  };
+  const flag = (iso) => String.fromCodePoint(...[...iso].map((c) => 127397 + c.charCodeAt(0)));
+  const country = (iso) => COUNTRIES.find((c) => c[0] === iso) || COUNTRIES[0];
+  const symbol = (cur) => (CURRENCIES[cur] || CURRENCIES.NGN)[0];
+  function money(n, cur = 'NGN') {
+    const [sym, dec] = CURRENCIES[cur] || CURRENCIES.NGN;
+    const v = Number(n) || 0;
+    return sym + v.toLocaleString('en', { minimumFractionDigits: dec && v % 1 ? 2 : 0, maximumFractionDigits: dec });
+  }
+  const naira = (n) => money(n, 'NGN');
+
+  // ---- Nigerian account numbers (NUBAN) → which banks could they belong to? ----
+  // The 10th digit is a check digit calculated from the bank's code, so we can rule banks in or out without any API.
+  const NG_BANKS = [
+    ['Access Bank', '044'], ['Access Bank (Diamond)', '063'], ['Citibank', '023'], ['Ecobank', '050'], ['Fidelity Bank', '070'],
+    ['First Bank', '011'], ['FCMB', '214'], ['Globus Bank', '103'], ['GTBank', '058'], ['Heritage Bank', '030'],
+    ['Jaiz Bank', '301'], ['Keystone Bank', '082'], ['Lotus Bank', '303'], ['Optimus Bank', '107'], ['Parallex Bank', '104'],
+    ['Polaris Bank', '076'], ['PremiumTrust Bank', '105'], ['Providus Bank', '101'], ['Signature Bank', '106'],
+    ['Stanbic IBTC', '221'], ['Standard Chartered', '068'], ['Sterling Bank', '232'], ['SunTrust Bank', '100'],
+    ['Taj Bank', '302'], ['Titan Trust Bank', '102'], ['UBA', '033'], ['Union Bank', '032'], ['Unity Bank', '215'],
+    ['Wema Bank', '035'], ['Zenith Bank', '057'],
+    ['Opay', '100004'], ['PalmPay', '100033'], ['Moniepoint MFB', '090405'], ['Kuda', '090267'], ['Paga', '100002'],
+    ['VFD MFB', '090110'], ['FairMoney MFB', '090551'], ['Carbon', '100026'], ['Rubies MFB', '090175'], ['Sparkle MFB', '090325'],
+  ];
+  const PHONE_BANKS = ['Opay', 'PalmPay', 'Moniepoint MFB', 'Kuda'];
+  function nubanValid(code, acct) {
+    const digits = (code.padStart(6, '0') + acct.slice(0, 9)).split('').map(Number);
+    const w = [3, 7, 3];
+    const sum = digits.reduce((s, d, i) => s + d * w[i % 3], 0);
+    return (10 - (sum % 10)) % 10 === Number(acct[9]);
+  }
+  function guessBanks(acct) {
+    const a = String(acct || '').replace(/\D/g, '');
+    if (a.length !== 10) return [];
+    const hits = NG_BANKS.filter(([, code]) => nubanValid(code, a)).map(([name]) => name);
+    // Fintech accounts are often the owner's phone number (minus the 0), e.g. 803 456 7812.
+    const looksLikePhone = /^[789][01]\d{8}$/.test(a);
+    const phone = looksLikePhone ? PHONE_BANKS.filter((b) => !hits.includes(b)) : [];
+    const order = (n) => (PHONE_BANKS.includes(n) && looksLikePhone ? 0 : 1);
+    return [...new Set([...hits, ...phone])].sort((x, y) => order(x) - order(y));
+  }
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -18,13 +76,20 @@ const BM = (() => {
   const isOverdue = (inv) => inv.status !== 'paid' && inv.due && daysBetween(inv.due, today()) > 0;
 
   // ---- Phone numbers → WhatsApp links ----
-  function waNumber(raw) {
-    let d = String(raw || '').replace(/\D/g, '');
+  // dial = country calling code (e.g. "234"). Handles "0803…", "803…", "+234 803…" and "234803…".
+  function waNumber(raw, dial = '') {
+    const s = String(raw || '').trim();
+    let d = s.replace(/\D/g, '');
+    if (!d) return '';
+    if (s.startsWith('+')) return d;
+    if (d.startsWith('00')) return d.slice(2);
+    dial = String(dial || '').replace(/\D/g, '');
+    if (dial) return d.startsWith(dial) && d.length >= dial.length + 8 ? d : dial + d.replace(/^0+/, '');
     if (d.startsWith('0') && d.length === 11) d = '234' + d.slice(1);
     return d;
   }
-  const waLink = (num, text) => {
-    const n = waNumber(num);
+  const waLink = (num, text, dial = '') => {
+    const n = waNumber(num, dial);
     return (n ? `https://wa.me/${n}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
   };
 
@@ -45,21 +110,21 @@ const BM = (() => {
   function pack(inv) {
     const b = inv.biz || {};
     return {
-      v: 1, i: inv.number, c: inv.customer, cp: inv.customerPhone || '',
+      v: 1, i: inv.number, c: inv.customer, cp: waNumber(inv.customerPhone, inv.customerDial),
       it: (inv.items || []).map((x) => [x.desc, Number(x.qty) || 0, Number(x.price) || 0]),
       d: Number(inv.delivery) || 0, n: inv.note || '', cr: inv.created, du: inv.due,
       s: inv.status === 'paid' ? 1 : 0, pd: inv.paidOn || '',
-      b: [b.name, b.ig, b.wa, b.bank, b.acct, b.acctName, b.payLink || ''],
+      b: [b.name, b.ig, waNumber(b.wa, b.waDial), b.bank, b.acct, b.acctName, b.payLink || '', b.currency || 'NGN'],
     };
   }
   function unpack(p) {
-    const [name, ig, wa, bank, acct, acctName, payLink] = p.b || [];
+    const [name, ig, wa, bank, acct, acctName, payLink, currency] = p.b || [];
     return {
       number: p.i, customer: p.c, customerPhone: p.cp,
       items: (p.it || []).map(([desc, qty, price]) => ({ desc, qty, price })),
       delivery: p.d, note: p.n, created: p.cr, due: p.du,
       status: p.s ? 'paid' : 'pending', paidOn: p.pd,
-      biz: { name, ig, wa, bank, acct, acctName, payLink },
+      biz: { name, ig, wa, waDial: '', bank, acct, acctName, payLink, currency: currency || 'NGN' },
     };
   }
   const payUrl = (inv) => new URL('pay.html', location.href).href.split('#')[0] + '#' + encode(pack(inv));
@@ -94,9 +159,10 @@ const BM = (() => {
   // ---- The paper slip (HTML) ----
   function slipHTML(inv, opts = {}) {
     const b = inv.biz || {};
+    const m = (n) => money(n, b.currency || 'NGN');
     const items = (inv.items || []).filter((x) => x.desc || x.price);
     const rows = items.length ? items.map((x) => `
-      <div class="slip-row"><span>${esc(x.desc || 'Item')}${Number(x.qty) > 1 ? ` <em>× ${Number(x.qty)}</em>` : ''}</span><span>${naira((Number(x.qty) || 0) * (Number(x.price) || 0))}</span></div>`).join('')
+      <div class="slip-row"><span>${esc(x.desc || 'Item')}${Number(x.qty) > 1 ? ` <em>× ${Number(x.qty)}</em>` : ''}</span><span>${m((Number(x.qty) || 0) * (Number(x.price) || 0))}</span></div>`).join('')
       : '<div class="slip-row slip-empty"><span>Add an item to see it here</span><span></span></div>';
     const paid = inv.status === 'paid';
     return `
@@ -113,9 +179,9 @@ const BM = (() => {
         <div><span>${paid ? 'Paid on' : 'Due'}</span><strong>${esc(fmtDate(paid ? inv.paidOn : inv.due))}</strong></div>
       </div>
       <div class="slip-items">${rows}
-        ${Number(inv.delivery) ? `<div class="slip-row slip-sub"><span>Delivery</span><span>${naira(inv.delivery)}</span></div>` : ''}
+        ${Number(inv.delivery) ? `<div class="slip-row slip-sub"><span>Delivery</span><span>${m(inv.delivery)}</span></div>` : ''}
       </div>
-      <div class="slip-total"><span>${paid ? 'Paid' : 'Total to pay'}</span><strong>${naira(total(inv))}</strong></div>
+      <div class="slip-total"><span>${paid ? 'Paid' : 'Total to pay'}</span><strong>${m(total(inv))}</strong></div>
       ${!paid && (b.bank || b.acct) ? `
       <div class="slip-bank">
         <span>Transfer to</span>
@@ -131,6 +197,7 @@ const BM = (() => {
   async function slipImage(inv) {
     try { await document.fonts.ready; } catch { /* ignore */ }
     const W = 1080, H = 1350, b = inv.biz || {}, paid = inv.status === 'paid';
+    const m = (n) => money(n, b.currency || 'NGN');
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     const UI = '"Schibsted Grotesk", Arial, sans-serif', MONO = '"Courier Prime", "Courier New", monospace';
@@ -172,13 +239,13 @@ const BM = (() => {
       const q = Number(it.qty) || 0;
       x.fillStyle = '#18213F'; x.textAlign = 'left';
       x.fillText(clip(x, (it.desc || 'Item') + (q > 1 ? ` x${q}` : ''), 560), P, y);
-      x.textAlign = 'right'; x.fillText(naira(q * (Number(it.price) || 0)), R, y); y += 62;
+      x.textAlign = 'right'; x.fillText(m(q * (Number(it.price) || 0)), R, y); y += 62;
     });
-    if (Number(inv.delivery)) { x.textAlign = 'left'; x.fillStyle = '#5A6282'; x.fillText('Delivery', P, y); x.textAlign = 'right'; x.fillText(naira(inv.delivery), R, y); y += 62; }
+    if (Number(inv.delivery)) { x.textAlign = 'left'; x.fillStyle = '#5A6282'; x.fillText('Delivery', P, y); x.textAlign = 'right'; x.fillText(m(inv.delivery), R, y); y += 62; }
     x.textAlign = 'left'; y -= 10; dash(x, P, R, y); y += 90;
 
     x.font = `600 30px ${UI}`; x.fillStyle = '#5A6282'; x.fillText(paid ? 'Paid' : 'Total to pay', P, y);
-    x.textAlign = 'right'; x.font = `800 72px ${UI}`; x.fillStyle = '#18213F'; x.fillText(naira(total(inv)), R, y + 6);
+    x.textAlign = 'right'; x.font = `800 72px ${UI}`; x.fillStyle = '#18213F'; x.fillText(m(total(inv)), R, y + 6);
     x.textAlign = 'left';
 
     if (!paid && b.acct) {
@@ -222,5 +289,5 @@ const BM = (() => {
     }, 'image/png');
   }
 
-  return { naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
+  return { COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
 })();

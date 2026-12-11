@@ -1,6 +1,6 @@
 /* BalanceMe — seller app. Everything is stored in this browser (localStorage). */
 (() => {
-  const { esc, naira, total, today, addDays, fmtDate, daysBetween, isOverdue, waLink, payUrl, store, copy, toast, slipHTML, downloadSlip } = BM;
+  const { esc, money, total, today, addDays, fmtDate, daysBetween, isOverdue, waLink, payUrl, store, copy, toast, slipHTML, downloadSlip } = BM;
   const app = document.getElementById('app');
   const nav = document.getElementById('nav');
 
@@ -8,6 +8,8 @@
   let invoices = store.get('invoices', []);
   let filter = 'all';
 
+  const cur = () => profile?.currency || 'NGN';
+  const naira = (n, inv) => money(n, (inv?.biz?.currency) || cur());
   const save = () => store.set('invoices', invoices);
   const find = (id) => invoices.find((i) => i.id === id);
   const go = (h) => { location.hash = h; };
@@ -46,7 +48,7 @@
       number: 'TB-0012', customer: 'Funmi A.', status: 'pending',
       items: [{ desc: 'Duvet set (king)', qty: 1, price: 38000 }, { desc: 'Pillowcases', qty: 2, price: 4500 }],
       delivery: 3500, due: addDays(today(), 2),
-      biz: { name: "Tola's Bedding", ig: 'tolasbedding', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures' },
+      biz: { name: "Tola's Bedding", ig: 'tolasbedding', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures', currency: 'NGN' },
     };
     app.innerHTML = `
       <section class="welcome">
@@ -70,7 +72,7 @@
   }
 
   function loadDemo() {
-    profile = { name: "Tola's Bedding", ig: 'tolasbedding', wa: '08034567812', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures', payLink: '' };
+    profile = { name: "Tola's Bedding", country: 'NG', currency: 'NGN', ig: 'tolasbedding', wa: '08034567812', waCountry: 'NG', waDial: '234', bank: 'Moniepoint MFB', acct: '8034567812', acctName: 'Tola Bedding Ventures', payLink: '' };
     store.set('profile', profile);
     store.set('counter', 0);
     const t = today();
@@ -78,7 +80,7 @@
       const created = addDays(t, -createdAgo);
       return {
         id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2),
-        number: nextNumber(), customer, customerPhone: phone, items, delivery, note: '',
+        number: nextNumber(), customer, customerPhone: phone, customerCountry: 'NG', customerDial: '234', items, delivery, note: '',
         created, due: addDays(created, dueIn), status: paidAgo === null ? 'pending' : 'paid',
         paidOn: paidAgo === null ? '' : addDays(t, -paidAgo), reminders, lastReminder: reminders ? addDays(t, -1) : '',
       };
@@ -98,9 +100,15 @@
   }
 
   // ---------- Shop setup ----------
+  const countryOptions = (sel) => BM.COUNTRIES.map(([iso, name]) => `<option value="${iso}" ${iso === sel ? 'selected' : ''}>${BM.flag(iso)} ${esc(name)}</option>`).join('');
+  const dialOptions = (selIso) => BM.COUNTRIES.map(([iso, name, dial]) => `<option value="${iso}" ${iso === selIso ? 'selected' : ''}>${BM.flag(iso)} +${dial}</option>`).join('');
+  const currencyOptions = (sel) => Object.keys(BM.CURRENCIES).map((c) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${c} (${BM.symbol(c).trim()})</option>`).join('');
+  const dialOf = (iso) => BM.country(iso)[2];
+
   function renderSetup() {
     shopNav();
     const p = profile || {};
+    const cIso = p.country || 'NG';
     app.innerHTML = `
       <div class="page-head"><div><h1>${profile ? 'Shop details' : 'Set up your shop'}</h1>
         <p>These show on every invoice. Customers use them to pay you.</p></div></div>
@@ -109,19 +117,24 @@
         <fieldset><legend>Your shop</legend>
           <div class="field"><label for="name">Shop name</label><input class="input" id="name" required value="${esc(p.name || '')}" placeholder="e.g. Tola's Bedding"></div>
           <div class="row2">
+            <div class="field"><label for="country">Country</label><select class="input" id="country">${countryOptions(cIso)}</select></div>
+            <div class="field"><label for="currency">Currency</label><select class="input" id="currency">${currencyOptions(p.currency || BM.country(cIso)[3])}</select></div>
+          </div>
+          <div class="row2">
             <div class="field"><label for="ig">Instagram handle <span class="hint">(optional)</span></label><input class="input" id="ig" value="${esc(p.ig || '')}" placeholder="tolasbedding"></div>
-            <div class="field"><label for="wa">Your WhatsApp number</label><input class="input" id="wa" required inputmode="tel" value="${esc(p.wa || '')}" placeholder="0803 456 7812"><span class="hint">Customers message you here when they pay.</span></div>
+            <div class="field"><label for="wa">Your WhatsApp number</label>
+              <div class="phone"><select class="input" id="waCountry" aria-label="Country code">${dialOptions(p.waCountry || cIso)}</select><input class="input" id="wa" required inputmode="tel" value="${esc(p.wa || '')}" placeholder="803 456 7812"></div>
+              <span class="hint">Customers message you here when they pay.</span></div>
           </div>
         </fieldset>
         <fieldset><legend>Where customers pay</legend>
-          <div class="row2">
-            <div class="field"><label for="bank">Bank</label><input class="input" id="bank" required list="banks" value="${esc(p.bank || '')}" placeholder="e.g. Opay"></div>
-            <div class="field"><label for="acct">Account number</label><input class="input" id="acct" required inputmode="numeric" maxlength="10" value="${esc(p.acct || '')}" placeholder="10 digits"></div>
-          </div>
-          <div class="field"><label for="acctName">Account name</label><input class="input" id="acctName" required value="${esc(p.acctName || '')}" placeholder="As it shows in the bank app"></div>
-          <div class="field"><label for="payLink">Card payment link <span class="hint">(optional)</span></label><input class="input" id="payLink" type="url" value="${esc(p.payLink || '')}" placeholder="Your Paystack or Flutterwave payment page"><span class="hint">Adds a “Pay with card” button for customers who prefer it.</span></div>
+          <div class="field"><label for="acct" id="acctLabel"></label><input class="input" id="acct" required autocomplete="off" value="${esc(p.acct || '')}"><span class="hint" id="acctHint"></span></div>
+          <div class="banks" id="banks" aria-live="polite"></div>
+          <div class="field"><label for="bank" id="bankLabel"></label><input class="input" id="bank" required list="banks-list" value="${esc(p.bank || '')}"></div>
+          <div class="field"><label for="acctName">Account name</label><input class="input" id="acctName" required value="${esc(p.acctName || '')}" placeholder="As it shows in your bank app"></div>
+          <div class="field"><label for="payLink">Card payment link <span class="hint">(optional)</span></label><input class="input" id="payLink" type="url" value="${esc(p.payLink || '')}" placeholder="e.g. your Paystack, Flutterwave, Stripe or PayPal page"><span class="hint">Adds a “Pay with card” button for customers who prefer it.</span></div>
         </fieldset>
-        <datalist id="banks">${['Access Bank', 'First Bank', 'GTBank', 'Kuda', 'Moniepoint MFB', 'Opay', 'PalmPay', 'Stanbic IBTC', 'Sterling Bank', 'UBA', 'Union Bank', 'Wema Bank', 'Zenith Bank', 'Fidelity Bank', 'FCMB'].map((b) => `<option value="${b}">`).join('')}</datalist>
+        <datalist id="banks-list"></datalist>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-primary" type="submit">${profile ? 'Save shop details' : 'Save and continue'}</button>
           ${profile ? '<a class="btn btn-ghost" href="#/">Cancel</a>' : '<a class="btn btn-ghost" href="#/welcome">Back</a>'}
@@ -129,28 +142,68 @@
       </form>
       ${profile ? `<p style="margin-top:28px;max-width:640px;font-size:14px;color:var(--muted)">Your invoices are saved in this browser only. <button class="linkish danger" id="reset">Clear all invoices and shop details</button></p>` : ''}`;
 
-    const f = document.getElementById('setupForm');
+    const $ = (id) => document.getElementById(id);
+    const NG_LIST = ['Access Bank', 'Ecobank', 'FCMB', 'Fidelity Bank', 'First Bank', 'GTBank', 'Kuda', 'Moniepoint MFB', 'Opay', 'PalmPay', 'Polaris Bank', 'Providus Bank', 'Stanbic IBTC', 'Sterling Bank', 'UBA', 'Union Bank', 'Wema Bank', 'Zenith Bank'];
+    const isNG = () => $('country').value === 'NG';
+    function applyCountry() {
+      const ng = isNG();
+      $('acctLabel').textContent = ng ? 'Account number' : 'Account number, IBAN or mobile money number';
+      $('acct').placeholder = ng ? '10 digits' : 'As customers should type it';
+      $('acct').inputMode = ng ? 'numeric' : 'text';
+      $('acct').maxLength = ng ? 10 : 34;
+      $('acctHint').textContent = ng ? 'Type it first. We’ll suggest which bank it belongs to.' : '';
+      $('bankLabel').textContent = ng ? 'Bank' : 'Bank or mobile money provider';
+      $('bank').placeholder = ng ? 'Pick a suggestion or type your bank' : 'e.g. MTN MoMo, M-Pesa, Barclays';
+      $('banks-list').innerHTML = ng ? NG_LIST.map((b) => `<option value="${b}">`).join('') : '';
+      suggest();
+    }
+    function suggest() {
+      const box = $('banks');
+      const a = $('acct').value.replace(/\D/g, '');
+      if (!isNG() || a.length !== 10) { box.innerHTML = ''; return; }
+      const list = BM.guessBanks(a);
+      box.innerHTML = list.length
+        ? `<p>This number could belong to:</p><div class="bank-chips">${list.map((b) => `<button type="button" class="bank-chip" aria-pressed="${$('bank').value === b}">${esc(b)}</button>`).join('')}</div>`
+        : '<p class="warnline">This doesn’t look like a valid Nigerian account number. Check it, or type your bank below.</p>';
+      box.querySelectorAll('.bank-chip').forEach((c) => {
+        c.onclick = () => { $('bank').value = c.textContent; $('bank').classList.remove('err'); suggest(); $('acctName').focus(); };
+      });
+    }
+    $('country').onchange = () => {
+      const c = BM.country($('country').value);
+      $('currency').value = c[3]; $('waCountry').value = c[0]; applyCountry();
+    };
+    $('acct').addEventListener('input', suggest);
+    $('bank').addEventListener('input', suggest);
+    applyCountry();
+
+    const f = $('setupForm');
     f.onsubmit = (e) => {
       e.preventDefault();
-      const v = (id) => document.getElementById(id).value.trim();
-      const data = { name: v('name'), ig: v('ig').replace(/^@/, ''), wa: v('wa'), bank: v('bank'), acct: v('acct').replace(/\D/g, ''), acctName: v('acctName'), payLink: v('payLink') };
+      const v = (id) => $(id).value.trim();
+      const data = {
+        name: v('name'), country: v('country'), currency: v('currency'), ig: v('ig').replace(/^@/, ''),
+        wa: v('wa'), waCountry: v('waCountry'), waDial: dialOf(v('waCountry')),
+        bank: v('bank'), acct: isNG() ? v('acct').replace(/\D/g, '') : v('acct').replace(/\s+/g, ' '), acctName: v('acctName'), payLink: v('payLink'),
+      };
       const errs = [];
       f.querySelectorAll('.input').forEach((i) => i.classList.remove('err'));
-      const bad = (id, msg) => { document.getElementById(id).classList.add('err'); errs.push(msg); };
+      const bad = (id, msg) => { $(id).classList.add('err'); errs.push(msg); };
       if (!data.name) bad('name', 'Add your shop name.');
-      if (BM.waNumber(data.wa).length < 10) bad('wa', 'Add a WhatsApp number customers can reach.');
-      if (!data.bank) bad('bank', 'Add your bank.');
-      if (data.acct.length !== 10) bad('acct', 'Account numbers have 10 digits.');
+      if (BM.waNumber(data.wa, data.waDial).length < data.waDial.length + 6) bad('wa', 'Add a WhatsApp number customers can reach.');
+      if (isNG() && data.acct.length !== 10) bad('acct', 'Nigerian account numbers have 10 digits.');
+      if (!isNG() && data.acct.replace(/\W/g, '').length < 4) bad('acct', 'Add the account details customers should pay to.');
+      if (!data.bank) bad('bank', 'Add your bank or provider.');
       if (!data.acctName) bad('acctName', 'Add the account name.');
       if (data.payLink && !/^https?:\/\//i.test(data.payLink)) bad('payLink', 'The card payment link should start with https://');
-      const err = document.getElementById('err');
+      const err = $('err');
       if (errs.length) { err.hidden = false; err.textContent = errs.join(' '); f.querySelector('.err')?.focus(); return; }
       const first = !profile;
       profile = data; store.set('profile', profile);
       toast(first ? 'Shop saved. Create your first invoice.' : 'Shop details saved');
       go(first ? '#/new' : '#/');
     };
-    const reset = document.getElementById('reset');
+    const reset = $('reset');
     if (reset) {
       reset.onclick = () => {
         if (reset.dataset.armed) {
@@ -200,7 +253,7 @@
     const [cls, label] = statusOf(i);
     return `<a class="inv" href="#/inv/${i.id}">
       <div class="inv-who"><strong>${esc(i.customer)}</strong><span>${esc(i.number)} · ${esc(fmtDate(i.created))}</span></div>
-      <div class="inv-amt">${naira(total(i))}</div>
+      <div class="inv-amt">${naira(total(i), i)}</div>
       <span class="status ${cls}">${label}</span>
     </a>`;
   }
@@ -208,6 +261,7 @@
   // ---------- New invoice ----------
   function renderNew() {
     shopNav();
+    const sym = BM.symbol(cur()).trim();
     const draft = {
       number: '', customer: '', customerPhone: '', items: [{ desc: '', qty: 1, price: '' }],
       delivery: '', due: addDays(today(), 2), note: '', status: 'pending', biz: { ...profile },
@@ -215,23 +269,23 @@
     draft.number = `${prefix()}-${String((store.get('counter', 0) || 0) + 1).padStart(4, '0')}`;
 
     app.innerHTML = `
-      <div class="page-head"><div><h1>New invoice</h1><p>Your customer sees exactly what’s on the right.</p></div></div>
+      <div class="page-head"><div><h1>New invoice</h1><p>Your customer sees exactly what’s in the preview.</p></div></div>
       <div class="builder">
         <form class="panel" id="invForm" novalidate>
           <p class="formerr" id="err" hidden></p>
           <div class="row2">
             <div class="field"><label for="customer">Customer name</label><input class="input" id="customer" autocomplete="off" placeholder="e.g. Ada N."></div>
-            <div class="field"><label for="cphone">Customer’s WhatsApp <span class="hint">(optional)</span></label><input class="input" id="cphone" inputmode="tel" placeholder="0901 234 5678"></div>
+            <div class="field"><label for="cphone">Customer’s WhatsApp <span class="hint">(optional)</span></label><div class="phone"><select class="input" id="cdial" aria-label="Customer country code">${dialOptions(profile.waCountry || profile.country || 'NG')}</select><input class="input" id="cphone" inputmode="tel" placeholder="901 234 5678"></div></div>
           </div>
           <div class="field" style="margin-bottom:6px"><span class="label">What they bought</span></div>
           <div class="items-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>Price</span><span></span></div>
           <div class="items" id="items"></div>
           <button type="button" class="linkish" id="addItem" style="margin-bottom:20px">Add another item</button>
           <div class="row2">
-            <div class="field"><label for="delivery">Delivery fee <span class="hint">(optional)</span></label><div class="prefix"><span>₦</span><input class="input" id="delivery" inputmode="numeric" placeholder="0"></div></div>
+            <div class="field"><label for="delivery">Delivery fee <span class="hint">(optional)</span></label><div class="prefix" style="--pl:${sym.length}"><span>${esc(sym)}</span><input class="input" id="delivery" inputmode="numeric" placeholder="0"></div></div>
             <div class="field"><label for="due">Pay by</label><input class="input" id="due" type="date" value="${draft.due}" min="${today()}"></div>
           </div>
-          <div class="field"><label for="note">Note to customer <span class="hint">(optional)</span></label><textarea class="input" id="note" rows="2" placeholder="e.g. Delivery within Lagos in 2 days after payment"></textarea></div>
+          <div class="field"><label for="note">Note to customer <span class="hint">(optional)</span></label><textarea class="input" id="note" rows="2" placeholder="e.g. Delivery 2 days after payment"></textarea></div>
           <button class="btn btn-primary btn-block" type="submit">Create invoice</button>
         </form>
         <div class="preview"><p class="preview-label">Live preview</p><div id="pv"></div></div>
@@ -243,7 +297,7 @@
         <div class="item" data-n="${n}">
           <input class="input" data-k="desc" aria-label="Item ${n + 1} name" placeholder="e.g. Duvet set (king)" value="${esc(it.desc)}">
           <input class="input" data-k="qty" aria-label="Item ${n + 1} quantity" inputmode="numeric" value="${esc(it.qty)}">
-          <div class="prefix"><span>₦</span><input class="input" data-k="price" aria-label="Item ${n + 1} price" inputmode="numeric" placeholder="0" value="${esc(it.price)}"></div>
+          <div class="prefix" style="--pl:${sym.length}"><span>${esc(sym)}</span><input class="input" data-k="price" aria-label="Item ${n + 1} price" inputmode="numeric" placeholder="0" value="${esc(it.price)}"></div>
           <button type="button" class="rm" aria-label="Remove item ${n + 1}" ${draft.items.length === 1 ? 'hidden' : ''}>×</button>
         </div>`).join('');
     }
@@ -251,6 +305,8 @@
     function sync() {
       draft.customer = document.getElementById('customer').value.trim();
       draft.customerPhone = document.getElementById('cphone').value.trim();
+      draft.customerCountry = document.getElementById('cdial').value;
+      draft.customerDial = dialOf(draft.customerCountry);
       draft.delivery = num(document.getElementById('delivery').value);
       draft.due = document.getElementById('due').value || addDays(today(), 2);
       draft.note = document.getElementById('note').value.trim();
@@ -310,9 +366,9 @@
     const paid = inv.status === 'paid';
     const link = payUrl(inv);
     const first = (inv.customer || '').split(' ')[0];
-    const msgSend = `Hi ${first}, here’s your invoice from ${inv.biz.name} for ${naira(total(inv))} (${inv.number}).\n\nSee the details and pay here: ${link}\n\nThank you!`;
-    const msgRemind = `Hi ${first}, a gentle reminder about invoice ${inv.number} from ${inv.biz.name}: ${naira(total(inv))}${isOverdue(inv) ? `, due ${fmtDate(inv.due)}` : `, due ${fmtDate(inv.due)}`}.\n\nPay here: ${link}\n\nIf you’ve already sent it, please ignore this. 🙏`;
-    const msgReceipt = `Hi ${first}, we’ve received your payment of ${naira(total(inv))}. Thank you!\n\nHere’s your receipt: ${link}`;
+    const msgSend = `Hi ${first}, here’s your invoice from ${inv.biz.name} for ${naira(total(inv), inv)} (${inv.number}).\n\nSee the details and pay here: ${link}\n\nThank you!`;
+    const msgRemind = `Hi ${first}, a gentle reminder about invoice ${inv.number} from ${inv.biz.name}: ${naira(total(inv), inv)}${isOverdue(inv) ? `, due ${fmtDate(inv.due)}` : `, due ${fmtDate(inv.due)}`}.\n\nPay here: ${link}\n\nIf you’ve already sent it, please ignore this. 🙏`;
+    const msgReceipt = `Hi ${first}, we’ve received your payment of ${naira(total(inv), inv)}. Thank you!\n\nHere’s your receipt: ${link}`;
     const [cls, label] = statusOf(inv);
 
     app.innerHTML = `
@@ -325,14 +381,14 @@
           <section>
             <h2>Send the receipt</h2>
             <div class="group">
-              <a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgReceipt))}">Send receipt on WhatsApp</a>
+              <a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgReceipt, inv.customerDial))}">Send receipt on WhatsApp</a>
               <button class="btn btn-ghost" id="img">Save receipt as image</button>
             </div>
           </section>` : `
           <section>
             <h2>Send to ${esc(first)}</h2>
             <div class="group">
-              <a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgSend))}">Send on WhatsApp</a>
+              <a class="btn btn-wa" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgSend, inv.customerDial))}">Send on WhatsApp</a>
               <button class="btn btn-ghost" id="copyMsg">Copy message for Instagram DM</button>
               <button class="btn btn-ghost" id="img">Save as image</button>
             </div>
@@ -346,7 +402,7 @@
             <p style="margin:0 0 12px;color:var(--muted);font-size:14px">Check your bank app first, then mark it paid. The customer’s link turns into a receipt when you send it.</p>
             <div class="group">
               <button class="btn btn-paid" id="markPaid">Mark as paid</button>
-              <a class="btn btn-ghost" id="remind" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgRemind))}">Send a reminder</a>
+              <a class="btn btn-ghost" id="remind" target="_blank" rel="noopener" href="${esc(waLink(inv.customerPhone, msgRemind, inv.customerDial))}">Send a reminder</a>
             </div>
           </section>`}
           <section>

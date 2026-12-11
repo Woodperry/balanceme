@@ -26,7 +26,7 @@
   }
   const save = () => { persist(); };
   function wipeAll() {
-    ['profile', 'invoices', 'counter', 'products', 'vault', 'lockname', 'lockpic', 'lockuntil', 'pinfails', 'bio', 'lockafter'].forEach(store.del);
+    ['profile', 'invoices', 'counter', 'products', 'vault', 'lockname', 'lockpic', 'lockuntil', 'pinfails', 'bio', 'lockafter', 'recovery'].forEach(store.del);
     key = null; salt = null; locked = false; profile = null; invoices = []; counter = 0; products = [];
   }
   const find = (id) => invoices.find((i) => i.id === id);
@@ -42,6 +42,8 @@
   }
 
   let currentView = 'invoices';
+  let resetPin = false; // true after unlocking with the recovery code
+  let pendingCode = null; // recovery code waiting to be shown
   // ---------- Router ----------
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
@@ -50,6 +52,7 @@
     if (locked) return renderLock();
     if (!profile && view !== 'setup') return renderWelcome();
     currentView = view || 'invoices';
+    if (pendingCode) return renderRecovery();
     if (view === 'setup') return renderSetup();
     if (view === 'new') return renderNew(id);
     if (view === 'customers') return renderCustomers();
@@ -161,9 +164,49 @@
       }
     };
     const f = document.getElementById('forgot');
+    const wipeFlow = (btn) => {
+      if (btn.dataset.armed) { wipeAll(); toast('Everything cleared. Set up your shop again.'); go('#/welcome'); route(); }
+      else { btn.dataset.armed = '1'; btn.textContent = 'This deletes all invoices on this device. Tap again to continue.'; btn.classList.add('danger'); }
+    };
     f.onclick = () => {
-      if (f.dataset.armed) { wipeAll(); toast('Everything cleared. Set up your shop again.'); go('#/welcome'); route(); }
-      else { f.dataset.armed = '1'; f.textContent = 'This deletes all invoices on this device. Tap again to continue.'; f.classList.add('danger'); }
+      if (!store.get('recovery', null)) { wipeFlow(f); return; }
+      const card = app.querySelector('.lock-card');
+      card.querySelectorAll('.pin-boxes, .keypad, #bioBtn, .or, #pinMsg, #forgot').forEach((el) => { el.hidden = true; });
+      card.querySelector('.lock-sub').textContent = 'Type the recovery code you saved when you set your PIN.';
+      card.insertAdjacentHTML('beforeend', `
+        <form class="recform" id="recForm" novalidate>
+          <label for="rec" class="sr">Recovery code</label>
+          <input class="input rec-input" id="rec" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <p class="pin-msg" id="recMsg" role="alert"></p>
+          <button class="btn btn-primary btn-block" type="submit">Unlock with recovery code</button>
+          <button type="button" class="linkish" id="backPin">Back to PIN</button>
+          <button type="button" class="linkish danger" id="noCode">I don’t have my code</button>
+        </form>`);
+      const rec = document.getElementById('rec'); rec.focus();
+      rec.oninput = () => {
+        const raw = rec.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+        rec.value = raw.match(/.{1,4}/g)?.join('-') || '';
+      };
+      document.getElementById('backPin').onclick = () => renderLock();
+      document.getElementById('noCode').onclick = (e) => wipeFlow(e.currentTarget);
+      document.getElementById('recForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById('recMsg');
+        if (lockWaitLeft()) { msg.textContent = 'Too many wrong tries. Wait a moment.'; return; }
+        msg.textContent = 'Checking…';
+        try {
+          const k = await BM.unwrapWithCode(rec.value, store.get('recovery', null));
+          resetPin = true; store.set('pinfails', 0);
+          history.replaceState(null, '', '#/setup');
+          await openVault(k);
+          toast('Unlocked. Choose a new PIN.');
+        } catch {
+          const fails = (store.get('pinfails', 0) || 0) + 1; store.set('pinfails', fails);
+          if (fails % 5 === 0) store.set('lockuntil', Date.now() + 30000);
+          msg.textContent = 'That code doesn’t match. Check it and try again.';
+          const c = app.querySelector('.lock-card'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+        }
+      };
     };
     showLockWait();
   }
@@ -206,6 +249,7 @@
   }
   document.addEventListener('keydown', (e) => {
     if (!locked || !document.body.classList.contains('locking')) return;
+    if (e.target.matches && e.target.matches('input, textarea')) return;
     if (/^\d$/.test(e.key)) pinDigit(e.key);
     else if (e.key === 'Backspace') pinBack();
   });
@@ -317,12 +361,14 @@
               </div>
             </div>
           </div>
+          ${resetPin ? '<p class="infoline">You unlocked with your recovery code. Choose a new PIN below, then save.</p>' : ''}
           <div class="field"><label for="name">Shop name</label><input class="input" id="name" required value="${esc(p.name || '')}" placeholder="e.g. Tola's Bedding"></div>
           <div class="row2">
             <div class="field"><label for="country">Country</label><select class="input" id="country">${countryOptions(cIso)}</select></div>
             <div class="field"><label for="currency">Currency</label><select class="input" id="currency">${currencyOptions(p.currency || BM.country(cIso)[3])}</select></div>
           </div>
           <div class="row2">
+            <div class="field"><label for="email">Email <span class="hint">(optional)</span></label><input class="input" id="email" type="email" autocomplete="email" value="${esc(p.email || '')}" placeholder="you@gmail.com"><span class="hint">Used to email yourself your recovery code.</span></div>
             <div class="field"><label for="ig">Instagram handle <span class="hint">(optional)</span></label><input class="input" id="ig" value="${esc(p.ig || '')}" placeholder="tolasbedding"></div>
             <div class="field"><label for="wa">Your WhatsApp number</label>
               <div class="phone"><select class="input" id="waCountry" aria-label="Country code">${dialOptions(p.waCountry || cIso)}</select><input class="input" id="wa" required inputmode="tel" value="${esc(p.wa || '')}" placeholder="803 456 7812"></div>
@@ -342,7 +388,14 @@
           <div class="field" style="margin-top:16px;max-width:300px"><label for="lockAfter">Lock automatically</label>
             <select class="input" id="lockAfter">${[[0, 'As soon as I leave the app'], [60, 'After 1 minute'], [300, 'After 5 minutes'], [900, 'After 15 minutes']].map(([v, l]) => `<option value="${v}" ${lockAfter() === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
             <span class="hint">Also locks if the app sits untouched for this long (at least 1 minute).</span></div>
-          <div class="bio-box" id="bioBox"></div>`
+          <div class="bio-box" id="bioBox"></div>
+          <div class="bio-box" id="recBox">
+            ${store.get('recovery', null) ? '<p class="pin-on" style="margin:0 0 8px">Recovery code is set. You can use it if you forget your PIN.</p>' : '<p class="warnline" style="margin:0 0 8px">No recovery code yet. If you forget your PIN, your invoices can’t be recovered.</p>'}
+            <button type="button" class="btn btn-ghost btn-sm" id="recNew">${store.get('recovery', null) ? 'Make a new recovery code' : 'Create a recovery code'}</button>
+            <div class="partform" id="recConfirm" hidden><label for="recPin">Confirm your PIN</label>
+              <div class="partrow"><input class="input pin-input" id="recPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="4 digits"><button type="button" class="btn btn-primary" id="recGo">Continue</button></div>
+              <p class="hint">Any old recovery code stops working.</p></div>
+          </div>`
           : `<label class="check"><input type="checkbox" id="usePin"> Lock BalanceMe with a 4-digit PIN</label>
           <p class="hint" style="margin:4px 0 0 28px">Encrypts your invoices on this device. Customers never need it.</p>`}
           <div class="row2" id="pinFields" hidden style="margin-top:14px">
@@ -407,7 +460,7 @@
       $('offPin').onclick = async (e) => {
         const b = e.currentTarget;
         if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to turn off'; return; }
-        key = null; salt = null; ['vault', 'lockname', 'lockpic', 'bio'].forEach(store.del); await persist();
+        key = null; salt = null; ['vault', 'lockname', 'lockpic', 'bio', 'recovery'].forEach(store.del); await persist();
         toast('PIN lock turned off'); renderSetup();
       };
     }
@@ -443,6 +496,21 @@
       }
     }
     paintBio();
+    if ($('recNew')) {
+      $('recNew').onclick = () => { $('recConfirm').hidden = false; $('recPin').focus(); };
+      $('recGo').onclick = async () => {
+        const pin = $('recPin').value.trim();
+        if (!/^\d{4}$/.test(pin)) { $('recPin').classList.add('err'); return; }
+        try {
+          const bits = await BM.deriveBits(pin, salt);
+          await BM.unseal(await BM.keyFromBits(bits), store.get('vault', null));
+          const code = BM.newRecoveryCode();
+          store.set('recovery', await BM.wrapWithCode(code, bits));
+          pendingCode = { code, next: '#/setup' }; renderRecovery();
+        } catch { $('recPin').classList.add('err'); toast('That PIN isn’t right.'); }
+      };
+    }
+    if (resetPin && key) { $('pinFields').hidden = false; $('pin1').focus(); }
     $('acct').addEventListener('input', suggest);
     $('bank').addEventListener('input', suggest);
     applyCountry();
@@ -453,7 +521,7 @@
       const v = (id) => $(id).value.trim();
       const wantPin = !$('pinFields').hidden;
       const data = {
-        name: v('name'), country: v('country'), currency: v('currency'), ig: v('ig').replace(/^@/, ''),
+        name: v('name'), email: v('email'), country: v('country'), currency: v('currency'), ig: v('ig').replace(/^@/, ''),
         wa: v('wa'), waCountry: v('waCountry'), waDial: dialOf(v('waCountry')),
         logo: pendingLogo,
         bank: v('bank'), acct: isNG() ? v('acct').replace(/\D/g, '') : v('acct').replace(/\s+/g, ' '), acctName: v('acctName'), payLink: v('payLink'),
@@ -474,9 +542,20 @@
       if (errs.length) { err.hidden = false; err.textContent = errs.join(' '); f.querySelector('.err')?.focus(); return; }
       const first = !profile;
       profile = data;
-      if (wantPin) { salt = BM.newSalt(); key = await BM.deriveKey(v('pin1'), salt); if (store.get('bio', null)) { store.del('bio'); toast('PIN changed. Turn fingerprint / Face ID on again.'); } }
+      let newBits = null;
+      if (wantPin) {
+        salt = BM.newSalt(); newBits = await BM.deriveBits(v('pin1'), salt); key = await BM.keyFromBits(newBits);
+        if (store.get('bio', null)) { store.del('bio'); toast('PIN changed. Turn fingerprint / Face ID on again.'); }
+      }
       if (key) store.set('lockname', profile.name);
       await persist();
+      if (newBits) {
+        // A new PIN always gets a fresh recovery code (the old one only fits the old PIN).
+        const code = BM.newRecoveryCode();
+        store.set('recovery', await BM.wrapWithCode(code, newBits));
+        resetPin = false; pendingCode = { code, next: first ? '#/new' : '#/' };
+        renderRecovery(); return;
+      }
       toast(first ? 'Shop saved. Create your first invoice.' : 'Shop details saved');
       go(first ? '#/new' : '#/');
     };
@@ -777,6 +856,44 @@
       if (b.dataset.armed) { invoices = invoices.filter((i) => i.id !== id); save(); toast('Invoice deleted'); go('#/'); }
       else { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; }
     };
+  }
+
+  // ---------- Save your recovery code ----------
+  function renderRecovery() {
+    const { code, next } = pendingCode;
+    shopNav();
+    const body = (email) => `My BalanceMe recovery code for ${profile.name}:\n\n${code}\n\nIf I forget my PIN: open BalanceMe, tap “Forgot PIN?” on the lock screen and type this code.\nDon’t share this code with anyone.`;
+    const subject = 'My BalanceMe recovery code';
+    app.innerHTML = `
+      <div class="page-head"><div><h1>Save your recovery code</h1><p>If you ever forget your PIN, this code is the only way back into your invoices.</p></div></div>
+      <section class="panel reccard lift-me">
+        <div class="rc-code" aria-label="Recovery code ${esc(code.split('').join(' '))}">${esc(code)}</div>
+        <div class="field"><label for="rcEmail">Send it to this email</label><input class="input" id="rcEmail" type="email" autocomplete="email" value="${esc(profile.email || '')}" placeholder="you@gmail.com"></div>
+        <div class="group">
+          <a class="btn btn-primary" id="rcMail" href="#">Email it to me</a>
+          ${profile.wa ? `<a class="btn btn-wa" id="rcWa" target="_blank" rel="noopener" href="${esc(waLink(profile.wa, body(), profile.waDial))}">Send to my WhatsApp</a>` : ''}
+          <button class="btn btn-ghost" id="rcCopy" type="button">Copy code</button>
+        </div>
+        <p class="hint" style="margin:10px 0 0">On a computer? <a id="rcGmail" target="_blank" rel="noopener" href="#">Open it in Gmail instead</a>.</p>
+        <ul class="rc-tips">
+          <li>Keep it somewhere safe, like your email or a note. Anyone with this code and your phone can open your invoices.</li>
+          <li>Setting a new PIN gives you a new code. Old codes stop working.</li>
+        </ul>
+        <label class="check"><input type="checkbox" id="rcSaved"> I’ve saved my recovery code</label>
+        <button class="btn btn-primary btn-block" id="rcDone" type="button" disabled style="margin-top:14px">Done</button>
+      </section>`;
+    const $ = (id) => document.getElementById(id);
+    const paintLinks = () => {
+      const to = $('rcEmail').value.trim();
+      $('rcMail').href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body())}`;
+      $('rcGmail').href = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body())}`;
+    };
+    paintLinks();
+    $('rcEmail').oninput = paintLinks;
+    $('rcEmail').onchange = () => { profile.email = $('rcEmail').value.trim(); save(); };
+    $('rcCopy').onclick = async () => toast((await copy(code)) ? 'Recovery code copied' : 'Copy failed. Write it down instead.');
+    $('rcSaved').onchange = () => { $('rcDone').disabled = !$('rcSaved').checked; };
+    $('rcDone').onclick = () => { pendingCode = null; toast('Recovery code saved. You’re all set.'); location.hash === next ? route() : go(next); };
   }
 
   // ---------- Customers (built from invoices, nothing extra to type) ----------

@@ -345,6 +345,24 @@ const BM = (() => {
   const keyFromBits = (bits) => crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
   async function deriveKey(pin, salt) { return keyFromBits(await deriveBits(pin, salt)); }
 
+  // ---- Recovery code: a one-time code that also unlocks the PIN-derived key ----
+  const RC_ABC = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // no 0/O, 1/I/L, U to avoid mix-ups
+  function newRecoveryCode() {
+    let out = '';
+    while (out.length < 16) { const b = crypto.getRandomValues(new Uint8Array(1))[0]; if (b < 240) out += RC_ABC[b % 30]; }
+    return out.match(/.{4}/g).join('-');
+  }
+  const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  async function wrapWithCode(code, keyBits) {
+    const salt = newSalt(); const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await deriveKey(normCode(code), salt), keyBits);
+    return { salt, iv: toB64(iv), ct: toB64(new Uint8Array(ct)) };
+  }
+  async function unwrapWithCode(code, rec) {
+    const bits = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(rec.iv) }, await deriveKey(normCode(code), rec.salt), fromB64(rec.ct));
+    return keyFromBits(new Uint8Array(bits));
+  }
+
   // ---- Fingerprint / Face ID: a passkey with the WebAuthn "PRF" extension ----
   // The passkey returns a secret only after the phone checks your fingerprint or face.
   // That secret encrypts the PIN-derived key, so biometrics really unlock the data (no key sits in storage).
@@ -396,5 +414,5 @@ const BM = (() => {
     return JSON.parse(new TextDecoder().decode(pt));
   }
 
-  return { deriveBits, bioAvailable, bioEnroll, bioUnlock, shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
+  return { keyFromBits, newRecoveryCode, wrapWithCode, unwrapWithCode, deriveBits, bioAvailable, bioEnroll, bioUnlock, shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
 })();

@@ -70,7 +70,7 @@ Open `index.html` in a browser, or serve the folder with any static server.
 - **WhatsApp click-to-chat:** public `wa.me` links. No WhatsApp API keys are used.
 - **NUBAN algorithm:** Central Bank of Nigeria's Nigeria Uniform Bank Account Number standard
 - **Browser APIs:** Web Crypto API (PBKDF2, HKDF, AES-GCM), WebAuthn passkeys with the PRF extension, Canvas API, Web Share API, Clipboard API, localStorage, TextEncoder/TextDecoder
-- **AI tools:** Code written with the help of Claude (Anthropic) during the hackathon window
+- **AI tools:** Code and the demo video were made with the help of Claude (Anthropic) during the hackathon window
 - **Hosting:** GitHub Pages (main) and Vercel (backup)
 
 No other libraries or frameworks are used.

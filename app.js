@@ -921,6 +921,24 @@
     $('rcDone').onclick = () => { pendingCode = null; toast('Recovery code saved. You’re all set.'); location.hash === next ? route() : go(next); };
   }
 
+  // Month with the most money collected (ties: more payments wins). Falls back to invoice dates if nothing is paid yet.
+  function bestMonth(invs) {
+    const map = new Map();
+    invs.forEach((i) => paymentsOf(i).forEach((p) => {
+      if (!p.date) return;
+      const k = p.date.slice(0, 7); const v = map.get(k) || { month: k, sum: 0, count: 0, orders: new Set() };
+      v.sum += p.amount; v.count += 1; v.orders.add(i.id); map.set(k, v);
+    }));
+    if (!map.size) {
+      invs.forEach((i) => { if (!i.created) return; const k = i.created.slice(0, 7); const v = map.get(k) || { month: k, sum: 0, count: 0, orders: new Set(), invoicedOnly: true }; v.orders.add(i.id); v.sum += total(i); map.set(k, v); });
+    }
+    const best = [...map.values()].sort((a, b) => b.sum - a.sum || b.orders.size - a.orders.size)[0];
+    if (!best) return null;
+    const [y, m] = best.month.split('-').map(Number);
+    best.label = new Date(Date.UTC(y, m - 1, 1, 12)).toLocaleDateString('en-NG', { month: 'long', year: 'numeric' });
+    return best;
+  }
+
   // ---------- Customers (built from invoices, nothing extra to type) ----------
   function customersList() {
     const map = new Map();
@@ -982,10 +1000,11 @@
           ${c.phone ? `<a class="btn btn-ghost" target="_blank" rel="noopener" href="${esc(waLink(c.phone, `Hi ${first}, `, c.dial))}">Chat on WhatsApp</a>` : ''}
         </div>
       </div>
-      <section class="ledger" aria-label="Customer summary">
+      <section class="ledger ledger4" aria-label="Customer summary">
         <div class="owed"><p>Total spent</p><strong>${naira(c.spent)}</strong><p class="small">across ${c.invoices.length} order${c.invoices.length === 1 ? '' : 's'}</p></div>
         <div><p>Owes you</p><strong style="color:${c.owes ? 'var(--stamp)' : 'inherit'}">${naira(c.owes)}</strong><p class="small">${c.owes ? 'unpaid balance' : 'all settled'}</p></div>
         <div><p>Average order</p><strong>${naira(c.invoices.reduce((s, i) => s + total(i), 0) / c.invoices.length)}</strong><p class="small">per invoice</p></div>
+        ${(() => { const bm = bestMonth(c.invoices); return bm ? `<div><p>Busiest month</p><strong>${esc(bm.label)}</strong><p class="small">${bm.invoicedOnly ? `${naira(bm.sum)} invoiced` : `${naira(bm.sum)} paid`} · ${bm.orders.size} order${bm.orders.size === 1 ? '' : 's'}</p></div>` : ''; })()}
       </section>
       <h2 class="section-title">Invoices</h2>
       <div class="list">${c.invoices.map(rowHTML).join('')}</div>`;
@@ -1093,7 +1112,8 @@
           ${best.length ? hbars(best.map((b) => ({ label: b.name, value: b.qty, text: `${b.qty} sold` }))) : '<p class="small-muted">No items yet.</p>'}
         </section>
       </div>
-      <section class="ledger" style="grid-template-columns:1fr 1fr;margin-top:22px" aria-label="Habits">
+      <section class="ledger ledger3" style="margin-top:22px" aria-label="Habits">
+        ${(() => { const bm = bestMonth(invoices); return bm ? `<div><p>Best month</p><strong>${esc(bm.label)}</strong><p class="small">${bm.invoicedOnly ? `${naira(bm.sum)} invoiced` : `${naira(bm.sum)} collected from ${bm.count} payment${bm.count === 1 ? '' : 's'}`}</p></div>` : ''; })()}
         <div><p>Average time to get paid</p><strong>${avgDays === null ? '–' : `${avgDays.toFixed(1)} days`}</strong><p class="small">from invoice to full payment</p></div>
         <div><p>Repeat customers</p><strong>${custs.length ? Math.round((repeat / custs.length) * 100) : 0}%</strong><p class="small">${repeat} of ${custs.length} came back</p></div>
       </section>` : `

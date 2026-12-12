@@ -550,3 +550,14 @@ body.dark .lock-card .btn-primary:hover { background: #1A33B8; }
   .rev-grid > div:nth-child(n+3) { border-top: 1.5px dashed var(--line); }
   .statrow { grid-template-columns: 1fr; }
 }
+
+/* Busiest / best month tiles */
+.ledger4 { grid-template-columns: 1.2fr 1fr 1fr 1fr; }
+.ledger3 { grid-template-columns: 1.2fr 1fr 1fr; }
+.ledger4 strong, .ledger3 strong { font-size: 26px; }
+.ledger4 .owed strong { font-size: 36px; }
+@media (max-width: 860px) {
+  .ledger3 > div:first-child { grid-column: 1 / -1; border-bottom: 1.5px dashed var(--line); }
+  .ledger3 > div:nth-child(2) { border-left: 0; }
+  .ledger4 > div:last-child { grid-column: 1 / -1; border-left: 0 !important; border-top: 1.5px dashed var(--line); }
+}

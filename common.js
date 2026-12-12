@@ -95,9 +95,16 @@ const BM = (() => {
     if (d.startsWith('0') && d.length === 11) d = '234' + d.slice(1);
     return d;
   }
+  // Phones: wa.me opens the WhatsApp app. Computers: go straight to WhatsApp Web,
+  // because wa.me's hand-off to the desktop app often leaves a blank tab.
+  const isComputer = () => {
+    try { return !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && matchMedia('(pointer: fine)').matches; } catch { return false; }
+  };
   const waLink = (num, text, dial = '') => {
     const n = waNumber(num, dial);
-    return (n ? `https://wa.me/${n}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
+    const t = encodeURIComponent(text);
+    if (isComputer()) return `https://web.whatsapp.com/send?${n ? `phone=${n}&` : ''}text=${t}`;
+    return (n ? `https://wa.me/${n}` : 'https://wa.me/') + '?text=' + t;
   };
 
   // ---- Links: the whole invoice lives in the URL hash, so no server or database is needed ----

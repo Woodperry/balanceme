@@ -1,6 +1,6 @@
 /* BalanceMe — seller app. Everything is stored in this browser (localStorage). */
 (() => {
-  const { esc, money, total, paidSum, balance, isPart, today, addDays, fmtDate, daysBetween, isOverdue, waLink, payUrl, store, copy, toast, slipHTML, downloadSlip } = BM;
+  const { esc, money, total, paidSum, balance, isPart, isOpen, today, addDays, fmtDate, daysBetween, isOverdue, waLink, payUrl, store, copy, toast, slipHTML, downloadSlip } = BM;
   const app = document.getElementById('app');
   const nav = document.getElementById('nav');
 
@@ -306,6 +306,7 @@
     // [customer, [[product, qty]], delivery, created days ago, days to pay, payments [[amount or 'all', days ago]], reminders]
     const rows = [
       ['Zainab M.', [['Blackout curtains', 2]], 4000, 52, 3, [['all', 50]]],
+      ['Tobi E.', [['Throw pillow', 2], ['Pillow insert', 2]], 2000, 36, 3, [[5000, 34]], 0, 12],
       ['Chiamaka O.', [['Duvet set (queen)', 1]], 3000, 46, 2, [['all', 45]]],
       ['Tobi E.', [['Bedsheet + 4 pillowcases', 1], ['Pillowcases (pair)', 1]], 2500, 40, 2, [['all', 38]]],
       ['Ada N.', [['Throw pillow', 4], ['Pillow insert', 4]], 0, 33, 3, [['all', 30]]],
@@ -319,7 +320,7 @@
       ['Ada N.', [['Duvet set (king)', 1], ['Pillowcases (pair)', 2]], 3500, 1, 2, []],
       ['Kunle A.', [['Mattress protector', 1]], 2000, 0, 2, []],
     ];
-    invoices = rows.map(([customer, items, delivery, ago, dueIn, pays, reminders = 0]) => {
+    invoices = rows.map(([customer, items, delivery, ago, dueIn, pays, reminders = 0, offAgo = null]) => {
       const created = addDays(t, -ago);
       const inv = {
         id: uid(), number: nextNumber(), customer, customerPhone: people[customer], customerCountry: 'NG', customerDial: '234',
@@ -329,6 +330,7 @@
       };
       pays.forEach(([amt, d]) => inv.payments.push({ amount: amt === 'all' ? total(inv) - paidSum(inv) : amt, date: addDays(t, -d) }));
       if (inv.payments.length && balance(inv) <= 0) { inv.status = 'paid'; inv.paidOn = inv.payments[inv.payments.length - 1].date; }
+      if (offAgo !== null) { inv.writtenOffAmount = balance(inv); inv.writtenOffOn = addDays(t, -offAgo); inv.status = 'writtenoff'; }
       return inv;
     }).reverse();
     persist();
@@ -576,13 +578,13 @@
   // ---------- Dashboard ----------
   function renderDashboard() {
     shopNav();
-    const pending = invoices.filter((i) => i.status !== 'paid');
+    const pending = invoices.filter(isOpen);
     const overdue = pending.filter(isOverdue);
     const month = today().slice(0, 7);
     const monthPays = invoices.flatMap((i) => paymentsOf(i)).filter((p) => (p.date || '').startsWith(month));
     const collectedSum = monthPays.reduce((s, p) => s + p.amount, 0);
     const sum = (arr) => arr.reduce((s, i) => s + balance(i), 0);
-    const shown = invoices.filter((i) => filter === 'all' || (filter === 'unpaid' && i.status !== 'paid') || (filter === 'overdue' && isOverdue(i)) || (filter === 'paid' && i.status === 'paid'));
+    const shown = invoices.filter((i) => filter === 'all' || (filter === 'unpaid' && isOpen(i)) || (filter === 'overdue' && isOverdue(i)) || (filter === 'paid' && i.status === 'paid') || (filter === 'off' && i.status === 'writtenoff'));
 
     app.innerHTML = `
       <div class="page-head">
@@ -596,7 +598,7 @@
       </section>
       ${invoices.length ? `
       <div class="filters" role="group" aria-label="Filter invoices">
-        ${[['all', 'All'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid']].map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${filter === k}">${l}</button>`).join('')}
+        ${[['all', 'All'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ...(invoices.some((i) => i.status === 'writtenoff') ? [['off', 'Written off']] : [])].map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${filter === k}">${l}</button>`).join('')}
       </div>
       <div class="list">${shown.length ? shown.map(rowHTML).join('') : '<div class="empty"><p>No invoices here.</p></div>'}</div>` : `
       <div class="list"><div class="empty"><h2>No invoices yet</h2><p>Create one, send the link, and it shows up here.</p><a class="btn btn-primary" href="#/new">Create your first invoice</a></div></div>`}`;
@@ -610,6 +612,7 @@
   }
   function statusOf(i) {
     if (i.status === 'paid') return ['paid', 'Paid'];
+    if (i.status === 'writtenoff') return ['off', 'Written off'];
     if (isPart(i) && !isOverdue(i)) return ['part', `Part paid · ${naira(balance(i), i)} left`];
     if (isOverdue(i)) { const d = daysBetween(i.due, today()); return ['overdue', `${d} day${d > 1 ? 's' : ''} late`]; }
     const d = daysBetween(today(), i.due);
@@ -756,16 +759,18 @@
   }
 
   // ---------- Invoice detail ----------
-  function renderDetail(id, opts = {}) {
-    shopNav();
+  async function renderDetail(id, opts = {}) {
     const inv = find(id);
+    const link = await payUrl(inv);
+    if (!location.hash.startsWith(`#/inv/${id}`) || locked) return; // user moved on while the link was being made
+    shopNav();
     const paid = inv.status === 'paid';
-    const link = payUrl(inv);
+    const off = inv.status === 'writtenoff';
     const first = (inv.customer || '').split(' ')[0];
     const part = isPart(inv), bal = balance(inv);
-    const msgSend = `Hi ${first}, here’s your invoice from ${inv.biz.name} for ${naira(part ? bal : total(inv), inv)}${part ? ' (balance left)' : ''} (${inv.number}).\n\nSee the details and pay here: ${link}\n\nThank you!`;
-    const msgRemind = `Hi ${first}, a gentle reminder about invoice ${inv.number} from ${inv.biz.name}: ${part ? `balance of ${naira(bal, inv)}` : naira(total(inv), inv)}${isOverdue(inv) ? `, due ${fmtDate(inv.due)}` : `, due ${fmtDate(inv.due)}`}.\n\nPay here: ${link}\n\nIf you’ve already sent it, please ignore this. 🙏`;
-    const msgReceipt = `Hi ${first}, we’ve received your payment of ${naira(total(inv), inv)}. Thank you!\n\nHere’s your receipt: ${link}`;
+    const msgSend = `Hi ${first}, here’s your invoice from ${inv.biz.name} for ${naira(part ? bal : total(inv), inv)}${part ? ' (balance left)' : ''} (${inv.number}).\n\nPay here 👇\n${link}\n\nThank you!`;
+    const msgRemind = `Hi ${first}, a gentle reminder about invoice ${inv.number} from ${inv.biz.name}: ${part ? `balance of ${naira(bal, inv)}` : naira(total(inv), inv)}${isOverdue(inv) ? `, due ${fmtDate(inv.due)}` : `, due ${fmtDate(inv.due)}`}.\n\nPay here 👇\n${link}\n\nIf you’ve already sent it, please ignore this. 🙏`;
+    const msgReceipt = `Hi ${first}, we’ve received your payment of ${naira(total(inv), inv)}. Thank you!\n\nYour receipt 👇\n${link}`;
     const [cls, label] = statusOf(inv);
 
     app.innerHTML = `
@@ -774,7 +779,12 @@
       <div class="detail">
         <div class="slipwrap">${slipHTML(inv, { stampAnim: opts.stamp })}</div>
         <div class="acts">
-          ${paid ? `
+          ${off ? `
+          <section class="offbox">
+            <h2>Written off</h2>
+            <p>You closed this invoice on ${esc(fmtDate(inv.writtenOffOn))}. ${naira(inv.writtenOffAmount || bal, inv)} was never collected${paidSum(inv) ? ` (the ${naira(paidSum(inv), inv)} paid before that still counts as revenue)` : ''}. It no longer counts as money owed, and the customer’s link now says the invoice is closed.</p>
+            <button class="btn btn-ghost btn-sm" id="restore">Restore invoice</button>
+          </section>` : paid ? `
           <section>
             <h2>Send the receipt</h2>
             <div class="group">
@@ -820,18 +830,19 @@
               <li><strong>Due</strong> ${esc(fmtDate(inv.due))}</li>
               ${inv.reminders ? `<li><strong>Reminded</strong> ${inv.reminders} time${inv.reminders > 1 ? 's' : ''}, last on ${esc(fmtDate(inv.lastReminder))}</li>` : ''}
               ${paymentsOf(inv).map((pm) => `<li><strong>Payment</strong> ${naira(pm.amount, inv)}${pm.date ? ` on ${esc(fmtDate(pm.date))}` : ''}</li>`).join('')}
-              ${paid ? `<li><strong>Paid in full</strong> ${esc(fmtDate(inv.paidOn))}</li>` : part ? `<li><strong>Balance</strong> ${naira(bal, inv)}</li>` : ''}
+              ${paid ? `<li><strong>Paid in full</strong> ${esc(fmtDate(inv.paidOn))}</li>` : off ? `<li><strong>Written off</strong> ${naira(inv.writtenOffAmount || bal, inv)} on ${esc(fmtDate(inv.writtenOffOn))}</li>` : part ? `<li><strong>Balance</strong> ${naira(bal, inv)}</li>` : ''}
             </ul>
           </section>
           <section class="group">
             ${paid ? '<button class="linkish" id="markUnpaid">Mark as unpaid</button>' : ''}
+            ${!paid && !off ? '<button class="linkish" id="writeOff">Write off (they won’t pay)</button>' : ''}
             <button class="linkish danger" id="del">Delete invoice</button>
           </section>
         </div>
       </div>`;
 
     const $ = (s) => document.getElementById(s);
-    $('img').onclick = () => { downloadSlip(inv); toast(paid ? 'Receipt image saved' : 'Invoice image saved'); };
+    if ($('img')) $('img').onclick = () => { downloadSlip(inv); toast(paid ? 'Receipt image saved' : 'Invoice image saved'); };
     if ($('copyLink')) $('copyLink').onclick = async () => toast((await copy(link)) ? 'Link copied' : 'Copy failed. Press and hold the link to copy it.');
     if ($('copyMsg')) $('copyMsg').onclick = async () => toast((await copy(msgSend)) ? 'Message copied. Paste it in the DM.' : 'Copy failed');
     if ($('remind')) $('remind').addEventListener('click', () => { inv.reminders = (inv.reminders || 0) + 1; inv.lastReminder = today(); save(); setTimeout(() => renderDetail(id), 300); });
@@ -854,6 +865,16 @@
         else { renderDetail(id); toast(`${naira(amount, inv)} recorded. ${naira(balance(inv), inv)} left.`); }
       };
     }
+    if ($('writeOff')) $('writeOff').onclick = (e) => {
+      const b = e.currentTarget;
+      if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Tap again to write off ${naira(balance(inv), inv)}`; return; }
+      inv.writtenOffAmount = balance(inv); inv.writtenOffOn = today(); inv.status = 'writtenoff';
+      save(); renderDetail(id); toast('Invoice written off');
+    };
+    if ($('restore')) $('restore').onclick = () => {
+      inv.status = 'pending'; delete inv.writtenOffOn; delete inv.writtenOffAmount;
+      save(); renderDetail(id); toast('Invoice restored');
+    };
     if ($('markUnpaid')) $('markUnpaid').onclick = () => { inv.status = 'pending'; inv.paidOn = ''; inv.payments = []; save(); renderDetail(id); toast('Marked as unpaid'); };
     $('del').onclick = (e) => {
       const b = e.currentTarget;
@@ -914,7 +935,7 @@
       const latest = c.invoices[0];
       c.name = latest.customer; c.phone = latest.customerPhone || c.phone; c.country = latest.customerCountry || c.country; c.dial = latest.customerDial || c.dial;
       c.spent = c.invoices.reduce((s, i) => s + paidSum(i), 0);
-      c.owes = c.invoices.reduce((s, i) => s + (i.status === 'paid' ? 0 : balance(i)), 0);
+      c.owes = c.invoices.reduce((s, i) => s + (isOpen(i) ? balance(i) : 0), 0);
       c.last = latest.created;
       return c;
     }).sort((a, b) => b.spent - a.spent || (b.last || '').localeCompare(a.last || ''));
@@ -1034,7 +1055,6 @@
     shopNav();
     const pays = invoices.flatMap((i) => paymentsOf(i).map((p) => ({ ...p, inv: i }))).filter((p) => p.date);
     const t = today();
-    const last30 = pays.filter((p) => daysBetween(p.date, t) <= 30 && daysBetween(p.date, t) >= 0);
     const paidInvs = invoices.filter((i) => i.status === 'paid' && i.paidOn && i.created);
     const avgDays = paidInvs.length ? paidInvs.reduce((s, i) => s + Math.max(0, daysBetween(i.created, i.paidOn)), 0) / paidInvs.length : null;
     const custs = customersList();
@@ -1058,11 +1078,7 @@
     app.innerHTML = `
       <div class="page-head"><div><h1>Insights</h1><p>How your shop is doing, from your own invoices.</p></div></div>
       ${invoices.length ? `
-      <section class="ledger" aria-label="Key numbers">
-        <div class="owed"><p>Collected in the last 30 days</p><strong>${naira(last30.reduce((s, p) => s + p.amount, 0))}</strong><p class="small">${last30.length} payment${last30.length === 1 ? '' : 's'}</p></div>
-        <div><p>Average time to get paid</p><strong>${avgDays === null ? '–' : `${avgDays.toFixed(1)} days`}</strong><p class="small">from invoice to full payment</p></div>
-        <div><p>Repeat customers</p><strong>${custs.length ? Math.round((repeat / custs.length) * 100) : 0}%</strong><p class="small">${repeat} of ${custs.length} came back</p></div>
-      </section>
+      <section class="panel revenue lift-me" id="revenue" aria-label="Revenue"></section>
       <section class="panel chartpanel">
         <h2 class="panel-title">Money collected each week</h2>
         ${weekChart(weeks)}
@@ -1076,9 +1092,91 @@
           <h2 class="panel-title">Best sellers</h2>
           ${best.length ? hbars(best.map((b) => ({ label: b.name, value: b.qty, text: `${b.qty} sold` }))) : '<p class="small-muted">No items yet.</p>'}
         </section>
-      </div>` : `
-      <div class="list lift-me"><div class="empty"><h2>Nothing to show yet</h2><p>Send a few invoices and your sales, top customers and best sellers will show up here.</p><a class="btn btn-primary" href="#/new">New invoice</a></div></div>`}`;
-    wireChart();
+      </div>
+      <section class="ledger" style="grid-template-columns:1fr 1fr;margin-top:22px" aria-label="Habits">
+        <div><p>Average time to get paid</p><strong>${avgDays === null ? '–' : `${avgDays.toFixed(1)} days`}</strong><p class="small">from invoice to full payment</p></div>
+        <div><p>Repeat customers</p><strong>${custs.length ? Math.round((repeat / custs.length) * 100) : 0}%</strong><p class="small">${repeat} of ${custs.length} came back</p></div>
+      </section>` : `
+      <div class="list lift-me"><div class="empty"><h2>Nothing to show yet</h2><p>Send a few invoices and your revenue, top customers and best sellers will show up here.</p><a class="btn btn-primary" href="#/new">New invoice</a></div></div>`}`;
+    if (invoices.length) { renderRevenue(pays); wireChart(); }
+  }
+
+  // ---------- Revenue calculator (money actually collected, by period) ----------
+  let revPeriod = 'month';
+  let revFrom = '', revTo = '';
+  function periodRange(key, t) {
+    const d = new Date(t + 'T12:00:00');
+    const iso = (x) => x.toISOString().slice(0, 10);
+    const monthStart = (y, m) => iso(new Date(Date.UTC(y, m, 1, 12)));
+    const monthEnd = (y, m) => iso(new Date(Date.UTC(y, m + 1, 0, 12)));
+    const y = d.getFullYear(), m = d.getMonth();
+    switch (key) {
+      case 'today': return { from: t, to: t, prev: { from: addDays(t, -1), to: addDays(t, -1) }, label: 'Today', vs: 'yesterday' };
+      case 'week': {
+        const start = addDays(t, -((d.getDay() + 6) % 7));
+        return { from: start, to: t, prev: { from: addDays(start, -7), to: addDays(start, -1) }, label: 'This week', vs: 'last week' };
+      }
+      case 'month': return { from: monthStart(y, m), to: t, prev: { from: monthStart(y, m - 1), to: monthEnd(y, m - 1) }, label: 'This month', vs: 'last month' };
+      case 'lastmonth': return { from: monthStart(y, m - 1), to: monthEnd(y, m - 1), prev: { from: monthStart(y, m - 2), to: monthEnd(y, m - 2) }, label: 'Last month', vs: 'the month before' };
+      case 'year': return { from: `${y}-01-01`, to: t, prev: { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` }, label: 'This year', vs: 'last year' };
+      case 'custom': {
+        const from = revFrom || addDays(t, -29), to = revTo || t;
+        const len = Math.max(0, daysBetween(from, to));
+        return { from, to, prev: { from: addDays(from, -(len + 1)), to: addDays(from, -1) }, label: `${fmtDate(from)} – ${fmtDate(to)}`, vs: 'the same number of days before' };
+      }
+      default: return { from: '0000-01-01', to: '9999-12-31', prev: null, label: 'All time', vs: '' };
+    }
+  }
+  function renderRevenue(pays) {
+    const box = document.getElementById('revenue'); if (!box) return;
+    const t = today();
+    const r = periodRange(revPeriod, t);
+    const inRange = (date, a, b) => date && date >= a && date <= b;
+    const got = pays.filter((p) => inRange(p.date, r.from, r.to));
+    const revenue = got.reduce((s, p) => s + p.amount, 0);
+    const prevRev = r.prev ? pays.filter((p) => inRange(p.date, r.prev.from, r.prev.to)).reduce((s, p) => s + p.amount, 0) : null;
+    const invoiced = invoices.filter((i) => inRange(i.created, r.from, r.to)).reduce((s, i) => s + total(i), 0);
+    const writtenOff = invoices.filter((i) => i.status === 'writtenoff' && inRange(i.writtenOffOn, r.from, r.to)).reduce((s, i) => s + (Number(i.writtenOffAmount) || 0), 0);
+    const owedNow = invoices.filter(isOpen).reduce((s, i) => s + balance(i), 0);
+    let change = '';
+    if (prevRev !== null) {
+      if (prevRev === 0 && revenue === 0) change = `<span class="rev-change flat">No change from ${r.vs}</span>`;
+      else if (prevRev === 0) change = `<span class="rev-change up">▲ Up from ${naira(0)} ${r.vs}</span>`;
+      else {
+        const pct = Math.round(((revenue - prevRev) / prevRev) * 100);
+        change = `<span class="rev-change ${pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat'}">${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${Math.abs(pct)}% vs ${r.vs} (${naira(prevRev)})</span>`;
+      }
+    }
+    const periods = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Pick dates']];
+    box.innerHTML = `
+      <h2 class="panel-title">Revenue</h2>
+      <div class="rev-periods" role="group" aria-label="Choose a period">${periods.map(([k, l]) => `<button class="chip" data-p="${k}" aria-pressed="${revPeriod === k}">${l}</button>`).join('')}</div>
+      ${revPeriod === 'custom' ? `<div class="rev-custom">
+        <div class="field"><label for="revFrom">From</label><input class="input" type="date" id="revFrom" value="${esc(r.from)}" max="${t}"></div>
+        <div class="field"><label for="revTo">To</label><input class="input" type="date" id="revTo" value="${esc(r.to)}" max="${t}"></div>
+      </div>` : ''}
+      <div class="rev-head">
+        <p>Money collected · ${esc(r.label)}</p>
+        <strong class="rev-big">${naira(revenue)}</strong>
+        ${change}
+      </div>
+      <div class="rev-grid">
+        <div><p>Payments</p><strong>${got.length}</strong></div>
+        <div><p>Average payment</p><strong>${got.length ? naira(revenue / got.length) : '–'}</strong></div>
+        <div><p>Invoiced</p><strong>${naira(invoiced)}</strong></div>
+        <div><p>Written off</p><strong style="color:${writtenOff ? 'var(--stamp)' : 'inherit'}">${naira(writtenOff)}</strong></div>
+      </div>
+      <p class="rev-note">Revenue counts money actually received, including part payments, on the day it came in. Still owed to you right now: <strong>${naira(owedNow)}</strong>.</p>`;
+    box.querySelectorAll('[data-p]').forEach((c) => { c.onclick = () => { revPeriod = c.dataset.p; renderRevenue(pays); }; });
+    const f = document.getElementById('revFrom'), to = document.getElementById('revTo');
+    if (f) {
+      const upd = () => {
+        revFrom = f.value; revTo = to.value;
+        if (revFrom && revTo && revFrom > revTo) [revFrom, revTo] = [revTo, revFrom];
+        renderRevenue(pays);
+      };
+      f.onchange = upd; to.onchange = upd;
+    }
   }
 
   // Single-series weekly bar chart (SVG). One hue, rounded data-ends, hover tooltip, table for screen readers.

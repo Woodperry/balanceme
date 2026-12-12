@@ -73,14 +73,16 @@ const BM = (() => {
     return inv.status === 'paid' ? total(inv) : 0;
   };
   const balance = (inv) => Math.max(0, Math.round((total(inv) - paidSum(inv)) * 100) / 100);
-  const isPart = (inv) => inv.status !== 'paid' && paidSum(inv) > 0;
+  // "Open" = still expecting money. Written-off invoices are closed but unpaid.
+  const isOpen = (inv) => inv.status !== 'paid' && inv.status !== 'writtenoff';
+  const isPart = (inv) => isOpen(inv) && paidSum(inv) > 0;
 
   // ---- Dates ----
   const today = () => new Date().toISOString().slice(0, 10);
   const addDays = (iso, d) => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.toISOString().slice(0, 10); };
   const fmtDate = (iso) => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
-  const isOverdue = (inv) => inv.status !== 'paid' && balance(inv) > 0 && inv.due && daysBetween(inv.due, today()) > 0;
+  const isOverdue = (inv) => isOpen(inv) && balance(inv) > 0 && inv.due && daysBetween(inv.due, today()) > 0;
 
   // ---- Phone numbers → WhatsApp links ----
   // dial = country calling code (e.g. "234"). Handles "0803…", "803…", "+234 803…" and "234803…".
@@ -141,7 +143,50 @@ const BM = (() => {
       biz: { name, ig, wa, waDial: '', bank, acct, acctName, payLink, currency: currency || 'NGN' },
     };
   }
-  const payUrl = (inv) => new URL('pay.html', location.href).href.split('#')[0] + '#' + encode(pack(inv));
+  // ---- Short payment links (v3): compact delimited text, compressed when that's shorter ----
+  // Old links (base64 JSON) still open. "z…" = deflate-compressed, "r…" = plain.
+  const FS = '\x1d', RS = '\x1e', US = '\x1f';
+  const clean = (v) => String(v ?? '').replace(/[\x1d\x1e\x1f]/g, ' ');
+  const num = (v) => (Number(v) ? String(Number(v)) : '');
+  const shortDate = (iso) => (iso ? iso.slice(2).replace(/-/g, '') : '');
+  const longDate = (s) => (s && s.length === 6 ? `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4, 6)}` : '');
+  function packShort(inv) {
+    const b = inv.biz || {};
+    const items = (inv.items || []).map((x) => [clean(x.desc), num(x.qty), num(x.price)].join(US)).join(RS);
+    const paid = inv.status === 'paid';
+    return ['3', clean(inv.number), clean(inv.customer), items, num(inv.delivery), clean(inv.note), shortDate(inv.due),
+      paid ? '1' : inv.status === 'writtenoff' ? '2' : '', shortDate(inv.paidOn), paid ? '' : num(paidSum(inv)),
+      clean(b.name), clean(b.ig), waNumber(b.wa, b.waDial), clean(b.bank), clean(b.acct), clean(b.acctName), clean(b.payLink),
+      (b.currency && b.currency !== 'NGN') ? b.currency : ''].join(FS);
+  }
+  function unpackShort(txt) {
+    const f = txt.split(FS);
+    const [, number, customer, items, delivery, note, due, s, paidOn, pp, name, ig, wa, bank, acct, acctName, payLink, currency] = f;
+    return {
+      number, customer, customerPhone: '',
+      items: (items ? items.split(RS) : []).map((r) => { const [desc, qty, price] = r.split(US); return { desc, qty: Number(qty) || 0, price: Number(price) || 0 }; }),
+      delivery: Number(delivery) || 0, note: note || '', due: longDate(due), status: s === '1' ? 'paid' : s === '2' ? 'writtenoff' : 'pending', paidOn: longDate(paidOn),
+      payments: Number(pp) ? [{ amount: Number(pp), date: '' }] : [],
+      biz: { name, ig, wa, waDial: '', bank, acct, acctName, payLink, currency: currency || 'NGN' },
+    };
+  }
+  const b64url = (u8) => { let b = ''; u8.forEach((x) => { b += String.fromCharCode(x); }); return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const unb64url = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
+  const streamBytes = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  async function encodeLink(inv) {
+    const raw = new TextEncoder().encode(packShort(inv));
+    let out = 'r' + b64url(raw);
+    if (typeof CompressionStream !== 'undefined') {
+      try { const z = 'z' + b64url(await streamBytes(raw, new CompressionStream('deflate-raw'))); if (z.length < out.length) out = z; } catch { /* keep plain */ }
+    }
+    return out;
+  }
+  async function decodeLink(h) {
+    if (h[0] === 'z') return unpackShort(new TextDecoder().decode(await streamBytes(unb64url(h.slice(1)), new DecompressionStream('deflate-raw'))));
+    if (h[0] === 'r') return unpackShort(new TextDecoder().decode(unb64url(h.slice(1))));
+    return unpack(decode(h)); // older links
+  }
+  const payUrl = async (inv) => new URL('p/', location.href).href.split('#')[0] + '#' + await encodeLink(inv);
 
   // ---- Storage (per browser) ----
   const store = {
@@ -179,9 +224,10 @@ const BM = (() => {
       <div class="slip-row"><span>${esc(x.desc || 'Item')}${Number(x.qty) > 1 ? ` <em>× ${Number(x.qty)}</em>` : ''}</span><span>${m((Number(x.qty) || 0) * (Number(x.price) || 0))}</span></div>`).join('')
       : '<div class="slip-row slip-empty"><span>Add an item to see it here</span><span></span></div>';
     const paid = inv.status === 'paid';
+    const off = inv.status === 'writtenoff';
     const part = !paid && paidSum(inv) > 0;
     return `
-    <article class="slip${paid ? ' is-paid' : ''}${opts.stampAnim ? ' stamp-in' : ''}" aria-label="Invoice ${esc(inv.number)}">
+    <article class="slip${paid ? ' is-paid' : ''}${off ? ' is-off' : ''}${opts.stampAnim ? ' stamp-in' : ''}" aria-label="Invoice ${esc(inv.number)}">
       <header class="slip-head">
         <div class="slip-who">
           ${b.logo ? `<img class="slip-logo" src="${esc(b.logo)}" alt="">` : ''}
@@ -199,8 +245,8 @@ const BM = (() => {
       </div>
       ${part ? `<div class="slip-row slip-sub slip-pp"><span>Total</span><span>${m(total(inv))}</span></div>
       <div class="slip-row slip-sub slip-pp"><span>Paid so far</span><span>− ${m(paidSum(inv))}</span></div>` : ''}
-      <div class="slip-total"><span>${paid ? 'Paid' : part ? 'Balance to pay' : 'Total to pay'}</span><strong>${m(paid ? total(inv) : balance(inv))}</strong></div>
-      ${!paid && (b.bank || b.acct) ? `
+      <div class="slip-total"><span>${paid ? 'Paid' : off ? 'Not collected' : part ? 'Balance to pay' : 'Total to pay'}</span><strong>${m(paid ? total(inv) : balance(inv))}</strong></div>
+      ${!paid && !off && (b.bank || b.acct) ? `
       <div class="slip-bank">
         <span>Transfer to</span>
         <strong>${esc(b.acct || '')}</strong>
@@ -208,6 +254,7 @@ const BM = (() => {
       </div>` : ''}
       ${inv.note ? `<p class="slip-note">${esc(inv.note)}</p>` : ''}
       <div class="stamp" aria-hidden="${paid ? 'false' : 'true'}"><span>Paid</span><small>${esc(fmtDate(inv.paidOn))}</small></div>
+      ${off ? `<div class="stamp stamp-off"><span>Written off</span><small>${esc(fmtDate(inv.writtenOffOn || ''))}</small></div>` : ''}
     </article>`;
   }
 
@@ -421,5 +468,5 @@ const BM = (() => {
     return JSON.parse(new TextDecoder().decode(pt));
   }
 
-  return { keyFromBits, newRecoveryCode, wrapWithCode, unwrapWithCode, deriveBits, bioAvailable, bioEnroll, bioUnlock, shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
+  return { isOpen, decodeLink, keyFromBits, newRecoveryCode, wrapWithCode, unwrapWithCode, deriveBits, bioAvailable, bioEnroll, bioUnlock, shrinkImage, paidSum, balance, isPart, logo, newSalt, deriveKey, seal, unseal, COUNTRIES, CURRENCIES, flag, country, symbol, money, guessBanks, naira, esc, subtotal, total, today, addDays, fmtDate, daysBetween, isOverdue, waNumber, waLink, encode, decode, pack, unpack, payUrl, store, copy, toast, slipHTML, slipImage, downloadSlip };
 })();
